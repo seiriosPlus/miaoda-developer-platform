@@ -5,11 +5,11 @@
 ## 命令
 
 ```bash
-miaoda projects pull --app-id <id>                # 下载并解压到当前目录
-miaoda projects pull --app-id <id> --path <dir>   # 解压到指定目录
-miaoda projects pull --app-id <id> --force        # 目录已存在时直接覆盖
-miaoda preview --app-id <id>                      # 安装依赖并启动开发服务器
-miaoda build --app-id <id>                        # 安装依赖并编译
+miaoda projects pull --app-id $APP_ID                # 下载并解压到当前目录
+miaoda projects pull --app-id $APP_ID --path $DEST_DIR   # 解压到指定目录
+miaoda projects pull --app-id $APP_ID --force        # 目录已存在时直接覆盖
+miaoda preview --app-id $APP_ID                      # 安装依赖并启动开发服务器
+miaoda build --app-id $APP_ID                        # 安装依赖并编译
 miaoda points                                     # 下载前可先查询剩余秒点
 ```
 
@@ -24,7 +24,7 @@ miaoda points                                     # 下载前可先查询剩余�
 ```
 
 - 解压目标默认为当前目录，源码位于其下与 `appId` 同名的目录。
-- 目标里已有同名应用目录时，CLI 会交互询问是否覆盖。非交互环境不会有人回答，应先传 `--force`，或事先确认目录不存在。
+- 目标里已有同名应用目录时，CLI 会交互询问是否覆盖。非交互环境先确认目录不存在，或用 `--path` 选择其他目录。只有用户明确同意覆盖本地文件后才传 `--force`。
 - 进度信息写在 stderr，不作为结果解析。
 - 下载失败或超时后先确认是否已经生成过包，不盲目重复执行，避免重复扣点。
 

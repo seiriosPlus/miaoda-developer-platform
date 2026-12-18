@@ -541,6 +541,19 @@ def _extract_ids_from_chat_response(
         return fallback_app_id, None
 
 
+def _validate_chat_ids(app_id: Optional[str], context_id: str, *, generating: bool = False) -> None:
+    # Only a new chat may omit both IDs. A missing context can create a new app.
+    if not generating and app_id is None and context_id == "":
+        return
+    invalid = {"", "null", "undefined", "none"}
+    if (app_id or "").strip().lower() in invalid or (context_id or "").strip().lower() in invalid:
+        raise RuntimeError(
+            "Provide both --app-id and --context-id for an existing app. "
+            "Use get-context-id --app-id $APP_ID to recover the conversationId. "
+            "Omit both IDs only when starting a new chat."
+        )
+
+
 def chat_no_stream(
     base_url: str,
     api_key: str,
@@ -552,6 +565,7 @@ def chat_no_stream(
     node: Optional[dict] = None,
 ) -> dict:
     """POST /api/v1/conversation/chat — returns raw JSON-RPC response without streaming."""
+    _validate_chat_ids(app_id, context_id)
     url = f"{base_url.rstrip('/')}/api/v1/conversation/chat"
     payload = _build_chat_payload(
         text, context_id, app_id, query_mode,
@@ -592,26 +606,14 @@ def chat_stream(
     the cursor is probed from the app's trajectory *before* the POST, so the
     poll only reports what this turn produces — otherwise a replayed history
     can surface a stale ``prdAgentAction`` from an earlier turn and mislead the
-    caller into re-submitting a generation.  Pass an explicit eventId to resume
-    an interrupted stream, or -1 to replay the whole trajectory.
+    caller into re-submitting a generation.  Use trajectory to resume polling without another POST.
     The probed tip also tells the poll that terminal events at or below it
     closed an earlier turn; an explicit eventId keeps every terminal event final.
 
-    If prompt_generate=True and the trajectory returns immediately generated text,
+    If prompt_generate=True and the trajectory offers generation,
     prompts the user interactively whether to submit the app (generate-app confirmation).
     """
-    # Guard: --app-id without a valid --context-id silently creates a NEW app every time.
-    # Also catches bash jq -r returning the literal string "null" for a missing field.
-    _INVALID_CONTEXT = {"", "null", "undefined", "none"}
-    if app_id and context_id.strip().lower() in _INVALID_CONTEXT:
-        raise RuntimeError(
-            f"--app-id ({app_id}) was provided but --context-id is missing or invalid "
-            f"(got: {context_id!r}).\n"
-            "The platform will NOT modify the existing app — it will create a brand-new one.\n"
-            "To continue/modify an existing app:  --app-id <appId> --context-id <conversationId>\n"
-            "To create a new app from scratch:    omit both --app-id and --context-id\n"
-            "To recover a lost conversationId:    python3 miaoda_api.py get-context-id --app-id <appId>"
-        )
+    _validate_chat_ids(app_id, context_id)
 
     # Step 1: submit chat
     # Probe the trajectory tip first: once the POST lands, new events are
@@ -734,18 +736,10 @@ def generate_app_confirmation(
     ``last_event_id`` seeds the watch cursor.  Left as None (the default) it is
     probed from the app's trajectory *before* the POST, so the watch reports
     only this generation's events instead of replaying the PRD conversation
-    that preceded it.  Pass an explicit eventId to resume an interrupted watch,
-    or -1 to replay the whole trajectory.
+    that preceded it.  Use trajectory to resume polling without another POST.
     As in ``chat_stream``, only a probed tip makes older terminal events stale.
     """
-    _INVALID_CONTEXT = {"", "null", "undefined", "none"}
-    if app_id and context_id.strip().lower() in _INVALID_CONTEXT:
-        raise RuntimeError(
-            f"--app-id ({app_id}) was provided but --context-id is missing or invalid "
-            f"(got: {context_id!r}).\n"
-            "The platform will NOT modify the existing app — it will create a brand-new one.\n"
-            "Provide --context-id <conversationId> to confirm generation for the correct app."
-        )
+    _validate_chat_ids(app_id, context_id, generating=True)
 
     # Probe the trajectory tip before the POST, but only when the result is
     # actually used — an unwatched call never polls.
@@ -1862,7 +1856,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         help="conversationId of an existing app. Leave empty to create a new app (default: '')",
     )
-    p.add_argument("--app-id", default=None, help="App ID (optional, improves routing for existing apps)")
+    p.add_argument("--app-id", default=None, help="App ID (pair with --context-id for existing apps)")
     p.add_argument(
         "--query-mode",
         default=DEFAULT_QUERY_MODE,
@@ -1882,7 +1876,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--prompt-generate",
         action="store_true",
-        help="After polling, interactively ask whether to submit app generation if text was returned",
+        help="After polling, interactively ask whether to submit app generation if the Generate App action is available",
     )
     p.add_argument(
         "--poll-interval",
@@ -1907,8 +1901,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Start eventId for trajectory polling. Omit to auto-probe the "
             "trajectory tip before sending, so only this turn's events are "
-            "reported; pass an eventId to resume an interrupted stream, or -1 "
-            "to replay the full history (default: auto-probe)"
+            "reported. Use -1 for full history. This sends a new chat; use trajectory "
+            "to resume polling (default cursor: auto-probe)"
         ),
     )
     p.add_argument(
@@ -1933,10 +1927,10 @@ def build_parser() -> argparse.ArgumentParser:
     # generate-app
     p = sub.add_parser(
         "generate-app",
-        help="Submit app generation confirmation and return immediately with appId/conversationId/appName",
+        help="Submit generation confirmation. Use --watch to poll before returning the summary",
     )
-    p.add_argument("--context-id", default="", help="conversationId of the app to generate")
-    p.add_argument("--app-id", default=None, help="App ID (optional)")
+    p.add_argument("--context-id", required=True, help="conversationId of the app to generate")
+    p.add_argument("--app-id", required=True, help="App ID to generate")
     p.add_argument(
         "--query-mode",
         default=DEFAULT_QUERY_MODE,
@@ -1976,8 +1970,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Start eventId when --watch is set. Omit to auto-probe the "
             "trajectory tip before sending, so the watch skips the preceding "
-            "PRD conversation; pass an eventId to resume an interrupted watch, "
-            "or -1 to replay the full history (default: auto-probe)"
+            "PRD conversation. Use -1 for full history. This submits generation; "
+            "use trajectory to resume polling (default cursor: auto-probe)"
         ),
     )
     p.add_argument(
@@ -2436,7 +2430,7 @@ def main():
                 print(json.dumps(data, ensure_ascii=False, indent=2))
 
     except KeyboardInterrupt:
-        sys.exit(0)
+        sys.exit(130)
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)

@@ -55,16 +55,16 @@ CLI 不读取 `.env` 文件。助手不得在回复中复述 key，也不要把�
 继续已有应用前先确认两个标识都存在。
 
 ```bash
-python3 "$MIAODA_API" app-detail --app-id <app_id>
-python3 "$MIAODA_API" get-context-id --app-id <app_id>
+python3 "$MIAODA_API" app-detail --app-id $APP_ID
+python3 "$MIAODA_API" get-context-id --app-id $APP_ID
 ```
 
 拿到最新 `conversationId` 后，再调用：
 
 ```bash
 python3 "$MIAODA_API" chat \
-  --app-id <app_id> \
-  --context-id <conversation_id> \
+  --app-id $APP_ID \
+  --context-id $CONTEXT_ID \
   --text "继续修改需求"
 ```
 
@@ -97,7 +97,7 @@ PY
 发布前先检查 `appFocus`，发布后保存 `releaseId`。只有 `SUCCESS` 或明确 `FAILED` 才是终态。
 
 ```bash
-python3 "$MIAODA_API" publish --app-id <app_id> --wait
+python3 "$MIAODA_API" publish --app-id $APP_ID --wait
 ```
 
 如果命令因网络或输出问题中断，先查询本次已有发布状态，再决定是否重试。本次 `releaseId` 对应 `SUCCESS` 才是本次成功证据；历史公开入口要与本次进度分开，不能证明本次成功。只要平台已经返回本次 `SUCCESS`，就不能重新提交相同发布动作。

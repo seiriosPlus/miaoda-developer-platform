@@ -14,7 +14,7 @@ description_en: >-
   Create, modify, generate, and deploy websites, web apps, SaaS products,
   internal tools, interactive web pages, Weixin mini programs, native iOS /
   Android mobile apps, games, and content outputs on the Baidu Miaoda platform.
-version: 1.3.20
+version: 1.3.21
 author: Miaoda
 examples_zh:
   - 使用秒哒创建一个待办事项应用
@@ -141,7 +141,7 @@ chat → PRD refinement → trajectory 出现 generateApp → generate-app --wat
 | --- | --- | --- |
 | 首次配置或更换 API key | 对话内 `login --stdin` 或终端 `login` | 助手不复述密钥；终端方式仅作为安全替代 |
 | 创建新应用 | `chat` → `generate-app --watch` | 只有出现 `generateApp` 动作后才能生成 |
-| 修改已生成应用 | `chat --app-id ... --context-id ...` | 不能再次调用 `generate-app` |
+| 修改已生成应用 | `chat --app-id $APP_ID --context-id $CONTEXT_ID` | 不能再次调用 `generate-app` |
 | 生成报告、PPT 或数据分析 | `chat` | 不调用 `generate-app` 或 `publish` |
 | 创建原生移动应用 | 首轮 `chat` 明确原生平台 | 不能只写“移动端”或“手机上能用” |
 | 发布应用 | `publish` → `publish-status` | 必须由用户明确请求，并等待终态 |
@@ -222,7 +222,7 @@ This skill enables AI agents to interact with the **Miaoda(秒哒) platform** to
 All platform operations must be executed through the packaged CLI script:
 
 ```bash
-python3 "$MIAODA_API" <command> [options]
+python3 "$MIAODA_API" --help
 ```
 
 Do **not** call platform APIs directly. Always use the CLI commands provided by this skill.
@@ -386,7 +386,7 @@ For a new application:
 1. Start with a `chat` request describing the product.
 2. The application enters the **PRD refinement stage**.
 3. Continue chatting to refine the specification.
-4. When the trajectory contains a **Generate App** button (`type":"button"` and `event":{"name":"generateApp"}` in `result.artifact.parts[].data.actions[]`), trigger application generation using `generate-app`.
+4. Only submit `generate-app` when the current turn offers the `generateApp` action and `is_generated` is not true.
 
 Generation is required **only once** during the initial creation.
 
@@ -558,7 +558,7 @@ this turn's success.
 For an explicitly requested deployment that should wait for completion, use:
 
 ```bash
-python3 "$MIAODA_API" publish --app-id <app_id> --wait
+python3 "$MIAODA_API" publish --app-id $APP_ID --wait
 ```
 
 # Webpage and HTML Delivery
@@ -712,7 +712,7 @@ List all applications belonging to the authenticated user.
 
 **Usage:**
 
-```bash
+```text
 python3 "$MIAODA_API" list-apps [--brief]
 ```
 
@@ -739,12 +739,12 @@ python3 "$MIAODA_API" list-apps
 
 ## app-detail
 
-Get detailed information about a specific application. **Automatically injects `conversationId`** into the response by default — no need to call `get-context-id` separately.
+Get detailed information about a specific application. By default the CLI tries to add `data.conversationId`. If absent, use `get-context-id` before continuing the conversation.
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" app-detail --app-id <app_id> [--no-context]
+```text
+python3 "$MIAODA_API" app-detail --app-id $APP_ID [--no-context]
 ```
 
 **Required Parameters:**
@@ -774,10 +774,10 @@ After calling `app-detail`, check `data.appFocus` to determine whether publishin
 
 | `appFocus` | Meaning | Can Publish? |
 |------------|---------|--------------|
-| `NOT_GENERATE` | Not yet generated | No — call `generate-app` first |
+| `NOT_GENERATE` | Not yet generated | No — check the current turn for the `generateApp` action first |
 | `WAITING` | Queued for generation | No — wait for generation to complete |
 | `UNDER_CREATING` | Generation in progress | No — wait for generation to complete |
-| `CREATE_FAILED` | Generation failed | No — retry `generate-app` |
+| `CREATE_FAILED` | Generation failed | No — investigate the failure before taking further action |
 | `DESIGNING` | Generated, ready to edit/deploy | **Yes** |
 | `RELEASED` | Already published | **Yes** (only for an intentional new deployment after changes; not for retrying a successful publish) |
 | `RELEASE_FAILED` | Last publish explicitly failed | **Yes** (retry allowed only after confirming the failed deployment) |
@@ -797,7 +797,7 @@ Recover the `conversationId` for an existing app by reading its trajectory. Usef
 **Usage:**
 
 ```bash
-python3 "$MIAODA_API" get-context-id --app-id <app_id>
+python3 "$MIAODA_API" get-context-id --app-id $APP_ID
 ```
 
 **Required Parameters:**
@@ -826,8 +826,8 @@ Show a human/agent-readable summary of past interactions for an app. More conven
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" conversation-history --app-id <app_id> [options]
+```text
+python3 "$MIAODA_API" conversation-history --app-id $APP_ID [options]
 ```
 
 **Required Parameters:**
@@ -873,7 +873,7 @@ Start or continue a conversation to create or modify an application.
 
 **Usage:**
 
-```bash
+```text
 python3 "$MIAODA_API" chat --text "description" [options]
 ```
 
@@ -886,10 +886,10 @@ python3 "$MIAODA_API" chat --text "description" [options]
 - `--query-mode {standard,pro,ultra}`: Reasoning tier (default: standard). `standard` is fast and suits everyday tasks; `pro` balances speed and quality for complex tasks; `ultra` does deep reasoning for professional or intricate tasks. Raise it for an elaborate app and keep `standard` for small edits.
 - `--poll-interval SECONDS`: Base seconds between trajectory polls while events keep arriving (default: 2.0)
 - `--max-poll-interval SECONDS`: Upper bound for the idle backoff; the interval doubles on each event-free poll up to this value. Set `<= --poll-interval` for a fixed rate (default: 15.0)
-- `--last-event-id EVENT_ID`: Start eventId for trajectory polling. Omit it (the default) to auto-probe the trajectory tip before sending, so only this turn's events are reported. Pass an eventId to resume an interrupted stream, or `-1` to replay the full history
+- `--last-event-id EVENT_ID`: Start eventId for trajectory polling. Omit it (the default) to auto-probe the trajectory tip before sending, so only this turn's events are reported. Use `-1` to replay history. This command still sends a new message. Resume interrupted polling with `trajectory --app-id $APP_ID --last-event-id $EVENT_ID`.
 - `--fetch-timeout SECONDS`: Per-request timeout for each trajectory fetch (default: 10)
 - `--no-stream`: Return raw chat POST response without trajectory polling
-- `--prompt-generate`: After polling, interactively ask whether to submit app generation if text was returned
+- `--prompt-generate`: After polling, interactively ask whether to submit app generation if the Generate App action is available
 - `--node-json JSON`: **LGUI mode** — pass a JSON string describing the currently-selected UI node (file path, line range, tag, current styles, etc.). When set, an extra `kind: "data"` part is appended to the request so the Agent can pinpoint the exact node instead of searching the codebase. See the **LGUI (Live-GUI) Node-Scoped Editing** section below.
 
 **Multi-turn safety:** by default `chat` reads the trajectory's highest `eventId` *before* POSTing and polls from there, so the reported `needGenerateApp` reflects only the current turn. Passing `--last-event-id -1` replays the whole history, where a `prdAgentAction` left over from an earlier turn may still advertise a Generate App button and cause a redundant `generate-app` call.
@@ -1038,8 +1038,8 @@ relative instruction ("改成蓝底黑字", "字号再小一点") resolves.
 ```bash
 python3 "$MIAODA_API" chat \
   --text "改成蓝底黑字" \
-  --app-id <app_id> \
-  --context-id <conversation_id> \
+  --app-id $APP_ID \
+  --context-id $CONTEXT_ID \
   --node-json '<json>'
 ```
 
@@ -1083,8 +1083,8 @@ Poll trajectory events until the task reaches a terminal state.
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" trajectory --app-id <app_id> [options]
+```text
+python3 "$MIAODA_API" trajectory --app-id $APP_ID [options]
 ```
 
 **Required Parameters:**
@@ -1118,8 +1118,8 @@ Fetch one batch of trajectory events (single request, no polling loop).
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" fetch-trajectory --app-id <app_id> [options]
+```text
+python3 "$MIAODA_API" fetch-trajectory --app-id $APP_ID [options]
 ```
 
 **Required Parameters:**
@@ -1141,13 +1141,13 @@ python3 "$MIAODA_API" fetch-trajectory --app-id app-abc123xyz --last-event-id 34
 
 Events are printed to stdout as JSON lines; `{"maxEventId": N, "isTerminal": bool}` is printed to stderr.
 
-**Generate App readiness:** Inspect `result.artifact.parts[].data.actions[]` for an action with `"type":"button"` and `"event":{"name":"generateApp"}`. Example:
+**Generate App readiness:** Inspect `result.artifact.parts[].data.actions[]` for an action with `event.name = "generateApp"` in the current turn while `data.is_generated` is not true. Example:
 
 ```json
 {"type":"button","label":"Generate App","value":"Generate App","event":{"name":"generateApp"}}
 ```
 
-When this button appears, PRD is ready and `generate-app` may be called.
+Check the event name, regardless of the label or whether the action includes a `type` field. Ignore historical actions and already generated apps.
 
 ---
 
@@ -1157,20 +1157,20 @@ Submit app-generation confirmation and return immediately with `appId`/`conversa
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" generate-app --app-id <app_id> --context-id <context_id> [options]
+```text
+python3 "$MIAODA_API" generate-app --app-id $APP_ID --context-id $CONTEXT_ID [options]
 ```
 
 **Required Parameters:**
 - `--app-id APP_ID`: Application ID
+- `--context-id CONTEXT_ID`: Conversation ID from the latest chat response
 
 **Optional Parameters:**
-- `--context-id CONTEXT_ID`: Conversation ID (default: "")
 - `--query-mode {standard,pro,ultra}`: Reasoning tier (default: standard). `standard` is fast and suits everyday tasks; `pro` balances speed and quality for complex tasks; `ultra` does deep reasoning for professional or intricate tasks. Match it to the app's complexity — generation is the expensive step, so an elaborate build is worth `pro` or `ultra`.
 - `--watch`: Block and poll trajectory until generation completes **(recommended)** (default: return immediately)
 - `--poll-interval SECONDS`: Base seconds between polls when `--watch` is set, while events keep arriving (default: 2.0)
 - `--max-poll-interval SECONDS`: Upper bound for the idle backoff when `--watch` is set; the interval doubles on each event-free poll up to this value. Set `<= --poll-interval` for a fixed rate (default: 15.0)
-- `--last-event-id EVENT_ID`: Start eventId when `--watch` is set. Omit it (the default) to auto-probe the trajectory tip before sending, so the watch skips the preceding PRD conversation. Pass an eventId to resume an interrupted watch, or `-1` to replay the full history
+- `--last-event-id EVENT_ID`: Start eventId when `--watch` is set. Omit it (the default) to auto-probe the trajectory tip before sending, so the watch skips the preceding PRD conversation. Use `-1` to replay history. This command still submits generation. Resume an interrupted watch with `trajectory --app-id $APP_ID --last-event-id $EVENT_ID`.
 - `--fetch-timeout SECONDS`: Per-request timeout in seconds when `--watch` is set (default: 10)
 
 **Example:**
@@ -1206,7 +1206,7 @@ python3 "$MIAODA_API" generate-app \
 
 **Important:**
 - Only call this **once** during initial creation
-- Call **only** when trajectory contains a Generate App button in `result.artifact.parts[].data.actions[]`: an action with `"type":"button"` and `"event":{"name":"generateApp"}` (label may vary by locale; use event name for the check). This indicates PRD is ready.
+- Call **only** when trajectory contains a Generate App button in `result.artifact.parts[].data.actions[]`: an action with `event.name = "generateApp"` in the current turn while `data.is_generated` is not true (label may vary by locale; use event name for the check). This indicates PRD is ready.
 - Do **not** call again for modifications after the first generation
 - After this command, use `chat` to modify the generated app
 
@@ -1222,8 +1222,8 @@ Cancel the task currently running in an app's conversation (a `chat` turn or a `
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" cancel-chat --app-id <app_id> [--context-id <context_id>]
+```text
+python3 "$MIAODA_API" cancel-chat --app-id $APP_ID [--context-id $CONTEXT_ID]
 ```
 
 **Required Parameters:**
@@ -1260,8 +1260,8 @@ Trigger deployment to production.
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" publish --app-id <app_id> [options]
+```text
+python3 "$MIAODA_API" publish --app-id $APP_ID [options]
 ```
 
 **Required Parameters:**
@@ -1314,7 +1314,7 @@ Check the status of a deployment.
 **Usage:**
 
 ```bash
-python3 "$MIAODA_API" publish-status --release-id <release_id>
+python3 "$MIAODA_API" publish-status --release-id $RELEASE_ID
 ```
 
 **Required Parameters:**
@@ -1323,7 +1323,7 @@ python3 "$MIAODA_API" publish-status --release-id <release_id>
 **Example:**
 
 ```bash
-python3 "$MIAODA_API" publish-status --release-id app_release_record-{release_id}
+python3 "$MIAODA_API" publish-status --release-id $RELEASE_ID
 ```
 
 Replace `{release_id}` with the release ID returned by the preceding `publish` command.
@@ -1350,7 +1350,7 @@ PY
 
 # Poll the existing release; never submit another publish while it is processing.
 while true; do
-  python3 "$MIAODA_API" publish-status --release-id "$RELEASE_ID" > publish-status.json || exit 1
+  python3 "$MIAODA_API" publish-status --release-id $RELEASE_ID > publish-status.json || exit 1
   STATUS=$(python3 - <<'PY'
 import json
 from pathlib import Path
@@ -1360,9 +1360,12 @@ print(result.get('data', {}).get('status', ''))
 PY
 ) || exit 1
   printf 'Status: %s\n' "$STATUS"
-  if [[ "$STATUS" == "SUCCESS" || "$STATUS" == "FAILED" ]]; then
-    break
-  fi
+  case "$STATUS" in
+    SUCCESS) break ;;
+    FAILED) exit 1 ;;
+    PROCESSING|RUNNING|UNDER_RELEASE) ;;
+    *) echo "Unknown release status. Check the existing release." >&2; exit 1 ;;
+  esac
   sleep 5
 done
 ```
@@ -1379,8 +1382,8 @@ Use this command when the user asks for the complete source code of a Miaoda app
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" download-source --app-id <app_id> [options]
+```text
+python3 "$MIAODA_API" download-source --app-id $APP_ID [options]
 ```
 
 **Required Parameters:**
@@ -1419,8 +1422,8 @@ Use this command before downloading a specific Agent task artifact, especially w
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" list-task-files --app-id <app_id> [--include-docs-dir]
+```text
+python3 "$MIAODA_API" list-task-files --app-id $APP_ID [--include-docs-dir]
 ```
 
 **Required Parameters:**
@@ -1447,8 +1450,8 @@ Use this command when the user asks for a specific Agent-generated task artifact
 
 **Usage:**
 
-```bash
-python3 "$MIAODA_API" download-task-file --app-id <app_id> --filename <filename> [options]
+```text
+python3 "$MIAODA_API" download-task-file --app-id $APP_ID --filename $FILENAME [options]
 ```
 
 **Required Parameters:**
@@ -1507,21 +1510,21 @@ MIAODA_API="<skill-directory>/scripts/miaoda_api.py"
 
 # Step 1: Create app via chat. It returns when this turn ends; keep the whole
 # output in a file (first line: appId + conversationId, last line: needGenerateApp).
-python3 "$MIAODA_API" chat --text "创建一个简单的计数器应用" > chat-1.jsonl
-APP_ID=$(head -n 1 chat-1.jsonl | jq -r '.appId')
-CONTEXT_ID=$(head -n 1 chat-1.jsonl | jq -r '.conversationId')
-NEED_GENERATE=$(tail -n 1 chat-1.jsonl | jq -r '.needGenerateApp')
+python3 "$MIAODA_API" chat --text "创建一个简单的计数器应用" > chat-1.jsonl || exit 1
+APP_ID=$(python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["appId"])' < chat-1.jsonl) || exit 1
+CONTEXT_ID=$(python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["conversationId"])' < chat-1.jsonl) || exit 1
+NEED_GENERATE=$(tail -n 1 chat-1.jsonl | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["needGenerateApp"]))') || exit 1
 
 # Step 2: Generate only when the PRD offers a Generate App button.
 # --watch waits until generation finishes.
 if [ "$NEED_GENERATE" = "true" ]; then
   python3 "$MIAODA_API" generate-app \
-    --app-id "$APP_ID" \
-    --context-id "$CONTEXT_ID" \
-    --watch > generate.jsonl
+    --app-id $APP_ID \
+    --context-id $CONTEXT_ID \
+    --watch > generate.jsonl || exit 1
 else
-  # The PRD needs more input: answer its questions with chat (same APP_ID and
-  # CONTEXT_ID) and check needGenerateApp again. Do not call generate-app yet.
+  # Check the actual result. If clarification is needed, continue with both IDs.
+  # Do not call generate-app yet.
   tail -n 1 chat-1.jsonl
 fi
 
@@ -1551,7 +1554,7 @@ APP_ID="app-abc123xyz"
 
 # Step 1: Save the COMPLETE detail output; it may include a marker after the JSON.
 # Parse the first JSON object only AFTER app-detail exits, without a truncating pipe.
-python3 "$MIAODA_API" app-detail --app-id "$APP_ID" > app-detail.out
+python3 "$MIAODA_API" app-detail --app-id $APP_ID > app-detail.out || exit 1
 CONTEXT_ID=$(python3 - <<'PY'
 import json
 from pathlib import Path
@@ -1575,20 +1578,20 @@ python3 "$MIAODA_API" conversation-history --app-id $APP_ID
 # modification success, then capture the UPDATED conversationId from its first line
 python3 "$MIAODA_API" chat \
   --text "把背景颜色改成深色模式" \
-  --app-id "$APP_ID" \
-  --context-id "$CONTEXT_ID" > chat-2.jsonl
-CONTEXT_ID=$(head -n 1 chat-2.jsonl | jq -r '.conversationId')   # ← UPDATE for next round
+  --app-id $APP_ID \
+  --context-id $CONTEXT_ID > chat-2.jsonl || exit 1
+CONTEXT_ID=$(python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["conversationId"])' < chat-2.jsonl) || exit 1   # ← UPDATE for next round
 
 # Step 3b: Second modification — starts only after 3a has returned, with the updated CONTEXT_ID
 python3 "$MIAODA_API" chat \
   --text "添加暗黑模式切换按钮" \
-  --app-id "$APP_ID" \
-  --context-id "$CONTEXT_ID" > chat-3.jsonl
-CONTEXT_ID=$(head -n 1 chat-3.jsonl | jq -r '.conversationId')   # ← UPDATE again
+  --app-id $APP_ID \
+  --context-id $CONTEXT_ID > chat-3.jsonl || exit 1
+CONTEXT_ID=$(python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["conversationId"])' < chat-3.jsonl) || exit 1   # ← UPDATE again
 
 # Step 4: Re-publish ONLY when the user explicitly asks to deploy the changes.
 # Do not publish automatically after a modification.
-# python3 "$MIAODA_API" publish --app-id "$APP_ID" --wait
+# python3 "$MIAODA_API" publish --app-id $APP_ID --wait
 ```
 
 ---
@@ -1625,7 +1628,7 @@ Use this to determine:
 
 Triggers application generation.
 
-Call **only** when trajectory contains a Generate App button in `result.artifact.parts[].data.actions[]`: an action with `"type":"button"` and `"event":{"name":"generateApp"}`. This indicates PRD is ready. Do **not** rely on text alone—the button structure is the authoritative signal.
+Call **only** when trajectory contains a Generate App button in `result.artifact.parts[].data.actions[]`: an action with `event.name = "generateApp"` in the current turn while `data.is_generated` is not true. This indicates PRD is ready. Do **not** rely on text alone—the button structure is the authoritative signal.
 
 Call **once** during initial creation. Do not call again for modifications.
 
@@ -1685,7 +1688,7 @@ current process.
 
    https://www.miaoda.cn
 
-2. In the left navigation panel, apply for an available access key.
+2. Sign in, open “秒哒 Skill” from your profile menu, and copy the API key under “连接 WorkBuddy”.
 
 3. Provide the key to the assistant once in the conversation so it can store it with `login --stdin`; users who prefer not to send it in chat can run `login` in a terminal instead:
 

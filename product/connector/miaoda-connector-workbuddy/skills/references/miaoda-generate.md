@@ -7,19 +7,21 @@
 ```bash
 miaoda chat --text '创建一个待办事项管理应用'            # 新建，进入需求澄清
 miaoda chat --text '把按钮改成蓝色' \
-  --app-id <id> --context-id <id>                      # 修改已生成的应用
+  --app-id $APP_ID --context-id $CONTEXT_ID                      # 修改已生成的应用
 miaoda chat --text '...' --no-stream                   # 只返回本次响应，不轮询
-miaoda generate-app --app-id <id> --context-id <id> --watch
-miaoda trajectory --app-id <id>                        # 轮询到终止
-miaoda trajectory --app-id <id> --last-event-id <n>    # 从已知事件续查
-miaoda fetch-trajectory --app-id <id> --last-event-id <n>
+miaoda generate-app --app-id $APP_ID --context-id $CONTEXT_ID --watch
+miaoda trajectory --app-id $APP_ID                        # 轮询到终止
+miaoda trajectory --app-id $APP_ID --last-event-id $EVENT_ID    # 从已知事件续查
+miaoda fetch-trajectory --app-id $APP_ID --last-event-id $EVENT_ID
 ```
 
 `chat` 与 `generate-app` 还有 `--query-mode`（默认 `deep_mode`）、`--poll-interval`（默认 2 秒）和 `--fetch-timeout`（默认 10 秒）。没有明确原因时使用默认值。
 
+`miaoda-cli` 1.0.5 的 `chat` 还支持 `--input-field-type`（默认 `web`）和 `--prompt-generate`（轮询后交互询问是否生成）。自动调用时保持非交互模式，避免重复提交生成。
+
 ## 流程
 
-1. 新应用只传 `--text`，不传 `--app-id`。响应里取得 `appId` 和 `conversationId`，后续轮次原样复用。
+1. 新应用只传 `--text`，不传 `--app-id`。响应里取得 `appId` 和 `conversationId`，后续轮次使用最新返回的这对标识。
 2. 需求澄清阶段继续用同一对标识调用 `chat`。
 3. 只有 trajectory 事件里出现生成按钮时才调用 `generate-app`，首次创建只调用一次，推荐加 `--watch` 等待完成。
 4. 生成完成后的修改一律走 `chat`，不再调用 `generate-app`。
@@ -63,7 +65,7 @@ miaoda fetch-trajectory --app-id <id> --last-event-id <n>
 
 ## 不需要生成的任务
 
-报告、PPT、分析文档等任务在 `chat` 阶段直接完成，返回 `needGenerateApp: false`。此时不调用 `generate-app`，也不调用 `publish`。
+报告、PPT、分析文档等任务在 `chat` 阶段直接完成，返回 `needGenerateApp: false`。核对实际产物后再报告完成，不能只凭该字段判断成功。此时不调用 `generate-app`，也不调用 `publish`。
 
 ## 原生应用
 

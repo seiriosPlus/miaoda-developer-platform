@@ -6,18 +6,18 @@
 
 ```bash
 miaoda list-apps --brief                      # 列出应用，推荐
-miaoda list-apps --name <关键词> --page 1 --size 20
+miaoda list-apps --name '待办' --page 1 --size 20
 miaoda projects list --brief                  # 与 list-apps 等价
-miaoda app-detail --app-id <id>               # 详情，默认补充 conversationId
-miaoda app-detail --app-id <id> --no-context  # 跳过 conversationId
-miaoda get-context-id --app-id <id>           # 只找回 conversationId
-miaoda conversation-history --app-id <id> --limit 3
-miaoda conversation-history --app-id <id> --full
+miaoda app-detail --app-id $APP_ID               # 详情，默认补充 conversationId
+miaoda app-detail --app-id $APP_ID --no-context  # 跳过 conversationId
+miaoda get-context-id --app-id $APP_ID           # 只找回 conversationId
+miaoda conversation-history --app-id $APP_ID --limit 3
+miaoda conversation-history --app-id $APP_ID --full
 miaoda points                                 # 查询剩余秒点
-miaoda projects versions --app-id <id> --page 1 --size 10
-miaoda projects rollback --app-id <id> --version-id <id>
-miaoda projects delete --app-id <id>          # 移入回收站
-miaoda projects restore --app-id <id>
+miaoda projects versions --app-id $APP_ID --page 1 --size 10
+miaoda projects rollback --app-id $APP_ID --version-id $VERSION_ID
+miaoda projects delete --app-id $APP_ID          # 移入回收站
+miaoda projects restore --app-id $APP_ID
 ```
 
 `list-apps` 与 `projects list` 的 `--page` 默认 `1`、`--size` 默认 `20`。`projects versions` 的 `--size` 默认 `10`。
@@ -91,7 +91,7 @@ miaoda projects restore --app-id <id>
 - `projects versions` 返回版本列表，回滚所需的版本标识从该列表读取，不编造。
 - `projects rollback` 不可撤销。执行前向用户展示应用和目标版本，确认后再执行。
 - `projects delete` 把应用移入回收站，`projects restore` 恢复。删除前必须向用户确认。
-- 三者成功时输出一行确认文本，不是 JSON。
+- 回滚、删除和恢复成功时输出一行确认文本，不是 JSON。
 
 ## 其他输出
 

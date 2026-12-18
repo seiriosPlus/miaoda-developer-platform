@@ -38,6 +38,7 @@ download-task-file
 - 缺少 API key、参数错误、HTTP 错误和业务失败都会以失败退出。
 - 失败时应同时保留 stdout 和 stderr，便于区分平台响应与 CLI 错误。
 - 秒点不足等业务错误可能带有充值提示，不能当作网络错误重试。
+- 业务命令捕获 Ctrl-C 后以 `130` 退出。中断本地轮询不会取消平台任务。
 
 ## stdout 和 stderr
 
@@ -49,12 +50,14 @@ download-task-file
 
 ## chat 输出
 
+新建时省略两个标识。修改时，流式和 `--no-stream` 模式都要求同时提供有效的 `--app-id` 和 `--context-id`。确认生成也需要这两个标识。
+
 默认流式 `chat` 使用 JSON Lines。
 
 - 首行通常包含 `appId` 和 `conversationId`。
 - 中间行是平台轨迹事件或响应内容。
 - 轨迹事件可能包含 `result.artifact.parts[].data.actions[]`。
-- 当 action 的 `event.name` 为 `generateApp` 时，才具备调用 `generate-app` 的条件。
+- 当本轮 `prdAgentAction` 的 `is_generated` 不为 `true`，且存在 `event.name` 为 `generateApp` 的 action 时，才具备调用 `generate-app` 的条件。
 - 最终行包含本轮完成信息，可能包含 `needGenerateApp`、`appType` 或 `requirementType`。
 - `needGenerateApp: false` 时，不能调用 `generate-app`。
 
@@ -90,7 +93,7 @@ download-task-file
 
 ```bash
 # 方式一：先保存完整输出，命令退出后再解析
-python3 "$MIAODA_API" app-detail --app-id <app_id> > /tmp/miaoda-detail.out
+python3 "$MIAODA_API" app-detail --app-id $APP_ID > /tmp/miaoda-detail.out
 python3 - <<'PY'
 import json
 from pathlib import Path
@@ -103,7 +106,7 @@ PY
 
 ```bash
 # 方式二：不落盘，直接把完整 stdout 交给 Python 解析
-python3 "$MIAODA_API" app-detail --app-id <app_id> 2> /tmp/miaoda-detail.err \
+python3 "$MIAODA_API" app-detail --app-id $APP_ID 2> /tmp/miaoda-detail.err \
   | python3 -c 'import json, sys; detail, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip()); print(detail.get("data", {}).get("conversationId", ""))'
 ```
 

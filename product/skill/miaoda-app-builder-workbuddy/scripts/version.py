@@ -1,7 +1,7 @@
 """Package identity read from the skill's `_meta.json`.
 
-`_meta.json` is the only place the version is written. The CLI and the
-validation script both read it from here, so a release only edits that file.
+The CLI reads its version from `_meta.json`. Keep SKILL.md and README.md
+in sync with it, as checked by tests/validate_skill.py.
 """
 
 import json

@@ -4,7 +4,7 @@ description: 秒哒（Miaoda）应用搭建平台交互命令，支持通过自�
 metadata:
   requires: '{"bins": ["miaoda"]}'
   cliHelp: miaoda --help
-  ai.workbuddy.version: 1.1.2
+  ai.workbuddy.version: 1.1.3
 author: miaoda
 ---
 
@@ -19,7 +19,6 @@ author: miaoda
 ```bash
 npm i -g miaoda-cli
 miaoda --version    # 不低于 1.0.4；需要 Node.js >= 18
-miaoda login
 miaoda status
 ```
 
@@ -30,12 +29,12 @@ miaoda status
 尚未确认登录态时先执行 `miaoda status`，已登录直接调用业务命令，不重复登录，也不用 `logout` 修复普通业务错误。
 
 ```bash
-miaoda login     # 设备授权登录；--no-browser 跳过自动打开浏览器
-miaoda status    # 查看登录状态，token 过期时自动刷新
+miaoda login     # 仅在未登录时发起设备授权；--no-browser 跳过自动打开浏览器
+miaoda status    # 浏览器授权完成后查看登录状态，token 过期时自动刷新
 miaoda logout    # 删除本地登录凭证
 ```
 
-`login` 打印授权地址后即返回，用户在浏览器完成授权，再执行一次 `miaoda status` 换取凭证。`status` 已登录时退出码为 `0` 并输出 `Logged in`，未登录、授权未完成或凭证失效时以退出码 `1` 结束。
+WorkBuddy 会等待浏览器授权完成并通过状态检查才显示已连接。手动调用时，`login` 打印授权地址后即返回，用户在浏览器完成授权，再执行一次 `miaoda status` 换取凭证。`status` 已登录时退出码为 `0` 并输出 `Logged in`，未登录、授权未完成或凭证失效时以退出码 `1` 结束。
 
 ## 命令总览与详情索引
 
@@ -73,21 +72,21 @@ miaoda
 | 未登录或凭证失效 | `status`，未登录再 `login` | [miaoda-auth](references/miaoda-auth.md) |
 | 找已有应用 | `list-apps --brief` | [miaoda-apps](references/miaoda-apps.md) |
 | 创建新应用 | `chat` → 出现 `generateApp` 动作后 `generate-app --watch` | [miaoda-generate](references/miaoda-generate.md) |
-| 修改已生成应用 | `chat --app-id <id> --context-id <id>` | [miaoda-generate](references/miaoda-generate.md) |
-| 找回会话 | `get-context-id --app-id <id>` | [miaoda-apps](references/miaoda-apps.md) |
-| 报告、PPT、分析文档 | `chat`，返回 `needGenerateApp: false` 即完成 | [miaoda-generate](references/miaoda-generate.md) |
+| 修改已生成应用 | `chat --app-id $APP_ID --context-id $CONTEXT_ID` | [miaoda-generate](references/miaoda-generate.md) |
+| 找回会话 | `get-context-id --app-id $APP_ID` | [miaoda-apps](references/miaoda-apps.md) |
+| 报告、PPT、分析文档 | `chat`，核对实际产物，`needGenerateApp: false` 时不提交生成 | [miaoda-generate](references/miaoda-generate.md) |
 | 发布上线 | `publish --wait`，发布前用 `app-detail` 预检 | [miaoda-publish](references/miaoda-publish.md) |
 | 下载源码或本地运行 | `projects pull`，再 `preview` 或 `build` | [miaoda-source](references/miaoda-source.md) |
 | 版本回滚、回收站 | `projects versions` / `rollback` / `delete` / `restore` | [miaoda-apps](references/miaoda-apps.md) |
 
 ## 通用规则
 
-- **输出解析**：除持续事件流命令外，成功结果是 stdout 上的单个 JSON 对象。`trajectory`、`chat`（默认流式）、`generate-app --watch` 和 `conversation-history` 按事件逐行输出 JSON（JSON Lines），应逐行解析，不能把整个 stdout 当成一个 JSON 对象。诊断与错误写入 stderr，不得当作成功数据解析。
+- **输出解析**：按各命令的 reference 解析 stdout。`points` 和回滚、删除、恢复命令输出文本，`preview`、`build` 直接输出进程日志，`publish --wait` 会输出多行状态。`trajectory`、`fetch-trajectory`、`chat`（默认流式、非交互）、`generate-app --watch` 和 `conversation-history` 按事件逐行输出 JSON（JSON Lines），应逐行解析，不能把整个 stdout 当成一个 JSON 对象。诊断与错误写入 stderr，不得当作成功数据解析。
 - **长任务**：运行中的命令必须完整读取到退出后再解析，不能用 `head`、`tail` 或提前关闭输出的管道读取。
 - **退出码**：数据命令成功时退出码为 `0`；认证失败、参数校验失败、HTTP/API 错误、请求超时和发布失败均为退出码 `1`。
 - **成对传参**：修改已有应用时 `--app-id` 与 `--context-id` 必须成对使用。只传 `--app-id` 时平台会静默创建新应用，CLI 会在此情况下以 `1` 退出。
 - **地址只取返回值**：对外分享只用 `app-detail` 返回的非空 `data.publishUrl`，预览只用 `data.previewUrl`，禁止按 `appId` 拼接地址。规则见 [miaoda-apps](references/miaoda-apps.md)。
-- **写操作先确认**：`projects pull` 会扣减秒点，`projects rollback` 与 `projects delete` 不可撤销，`publish` 会公开上线。执行前展示目标与影响，取得用户明确确认后再执行。
+- **写操作先确认**：`projects pull` 会扣减秒点，`projects rollback` 不可撤销，`projects delete` 会将应用移入回收站，`publish` 会公开上线。执行前展示目标与影响，取得用户明确确认后再执行。
 - **单引号传参**：传递多行或含空格的文本参数时使用单引号，减少转义并避免命令注入。
 
 ## 错误处理
@@ -98,7 +97,7 @@ miaoda
 | stderr 含 `Token 已过期，刷新失败` 或 `Token 已过期且无 refresh_token` | 重新 `login` 后从失败步骤重查状态，不假定未完成的生成或发布已成功 |
 | `HTTP 404`、`HTTP 403` 或平台返回无权限 | 先 `list-apps --brief` 确认可访问的 `appId`，不要继续 `trajectory`、`chat` 或 `publish` |
 | `appFocus` 不在 `DESIGNING`、`RELEASED`、`RELEASE_FAILED` | 不调用 `publish`，按 [发布规则](references/miaoda-publish.md) 处理 |
-| `Error: request timed out`、`HTTP <status>`、`API error` | 保留已知的 `appId`、`conversationId`、`releaseId` 或最后 `eventId`，用 `app-detail`、`publish-status` 或 `trajectory --last-event-id <n>` 续查，避免重复触发生成或发布 |
-| 修改命令提示未配对 `--context-id` | 用 `get-context-id --app-id <id>` 恢复后重试 |
+| `Error: request timed out`、`HTTP <status>`、`API error` | 保留已知的 `appId`、`conversationId`、`releaseId` 或最后 `eventId`，用 `app-detail`、`publish-status` 或 `trajectory --app-id $APP_ID --last-event-id $EVENT_ID` 续查，避免重复触发生成或发布 |
+| 修改命令提示未配对 `--context-id` | 用 `get-context-id --app-id $APP_ID` 恢复后重试 |
 
-更多参数以 `miaoda --help` 和 `miaoda <command> --help` 为准。
+可用 `miaoda --help` 和 `miaoda chat --help` 查看更多参数。

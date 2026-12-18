@@ -5,9 +5,9 @@
 ## 命令
 
 ```bash
-miaoda publish --app-id <id> --wait          # 发布并等待终态，推荐
-miaoda publish --app-id <id>                 # 只提交，返回 releaseId
-miaoda publish-status --release-id <id>      # 查询已有发布任务
+miaoda publish --app-id $APP_ID --wait          # 发布并等待终态，推荐
+miaoda publish --app-id $APP_ID                 # 只提交，返回 releaseId
+miaoda publish-status --release-id $RELEASE_ID      # 查询已有发布任务
 ```
 
 `--env` 指定目标环境，默认 `PRODUCE`。没有明确要求时不改。

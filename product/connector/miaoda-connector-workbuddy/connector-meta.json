@@ -7,7 +7,7 @@
   "description_en": "Based on Baidu Miaoda (秒哒), users can create, preview, modify, and publish websites, WeChat Mini Programs, and mobile apps through natural-language conversations—enabling intelligent, automated, and scalable application development.",
   "source": "miaoda",
   "type": "cli",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "examples_zh": [
     "帮我创建一个待办事项管理应用",
     "搭建一个销售数据看板",

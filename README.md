@@ -1,188 +1,155 @@
+<p align="center">
+  <img src="./asserts/miaoda-logo.png" alt="秒哒" width="88">
+</p>
+
 <h1 align="center">秒哒开放能力</h1>
 
-<p align="center">秒哒（Miaoda）的开放能力集合：Skill、连接器、专家，以及各自随包的命令行。</p>
+<p align="center">在 WorkBuddy 或 Qoder 中用自然语言创建、修改和发布秒哒应用。</p>
 
 <p align="center">
-  <img src="./asserts/miaoda-logo.png" alt="秒哒" width="96">
-</p>
-
-<p align="center">
-  <a href="https://www.miaoda.cn">miaoda.cn</a>
-  ·
+  <a href="https://www.miaoda.cn">秒哒官网</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="./product/README.md">源码目录</a> ·
   <a href="./LICENSE">Apache-2.0</a>
-  ·
-  <a href="https://www.npmjs.com/package/miaoda-cli">miaoda-cli</a>
 </p>
 
-<details>
-<summary><strong>目录</strong></summary>
+## 目录
 
-- [这个仓库是什么](#这个仓库是什么)
-- [仓库里有什么](#仓库里有什么)
-- [先分清三套 CLI](#先分清三套-cli)
-- [安装与登录](#安装与登录)
-- [命令对照](#命令对照)
-- [一条最短路径](#一条最短路径)
-- [目录约定](#目录约定)
-- [打包](#打包)
-- [许可证](#许可证)
+[能力概览](#能力概览) · [选择接入方式](#选择接入方式) · [安装与登录](#安装与登录) · [快速开始](#快速开始) · [命令参考](#命令参考) · [打包](#打包) · [许可证](#许可证)
 
-</details>
+## 能力概览
 
-## 这个仓库是什么
+[秒哒](https://www.miaoda.cn) 是对话式应用搭建平台。你可以先描述想做的产品，再通过多轮对话补充需求、查看生成结果、修改应用，最后决定是否上线。本仓库提供 WorkBuddy 连接器、专家和技能，以及 Qoder 插件源码。
 
-秒哒是对话式应用搭建平台。用户用自然语言描述产品，平台生成可继续修改、可发布的网站、Web 应用、小程序、原生 App，或在对话里直接完成报告、PPT 和数据分析。
+| 你想做什么 | 可以这样说 |
+| --- | --- |
+| 创建网站、Web 应用、小程序或原生 App | “做一个待办事项应用，按截止日期排序，支持标记完成。” |
+| 修改已有应用 | “给刚才的待办应用增加优先级筛选，保留原来的排序。” |
+| 发布应用 | “把这个版本发布上线，给我可以公开访问的链接。” |
+| 生成报告、PPT 或数据分析结果 | “分析这份销售数据，按地区汇总并生成报告。” |
 
-本仓库收集这些能力已经打包的接入方式，供 WorkBuddy 和 Qoder 使用。它同时包含命令行，但命令行是各能力包里的调用入口，仓库本身不是一个独立发行的 CLI 产品。
+## 选择接入方式
 
-官网：[https://www.miaoda.cn](https://www.miaoda.cn)
+按使用场景选择一个入口。WorkBuddy 专家复用连接器，两个技能各自提供 Python 脚本。
 
-## 仓库里有什么
-
-| 路径 | 版本 | 给谁用 | 怎么调用秒哒 |
+| 使用场景 | 包与文档 | 版本 | 调用方式 |
 | --- | --- | --- | --- |
-| [`product/connector/miaoda-connector-workbuddy`](product/connector/miaoda-connector-workbuddy/skills/SKILL.md) | 连接器 `1.1.2`，要求 `miaoda` ≥ `1.0.4` | WorkBuddy 连接器 | 全局命令 `miaoda` |
-| [`product/expert/miaoda-expert-workbuddy`](product/expert/miaoda-expert-workbuddy/README.md) | `1.0.3` | WorkBuddy 专家市场 | 依赖已安装的连接器 `miaoda`，自身不带脚本 |
-| [`product/skill/miaoda-app-builder-workbuddy`](product/skill/miaoda-app-builder-workbuddy/README.md) | `1.3.20` | WorkBuddy Skill | `scripts/miaoda_api.py`（Python 标准库） |
-| [`product/skill/miaoda-app-builder-qoder`](product/skill/miaoda-app-builder-qoder/README.md) | `1.1.7` | Qoder 插件源码 | `scripts/miaoda_api.py`（Python 3.9+ 标准库） |
-| [`skills/`](skills/README.md) | — | 预留 | 当前没有独立技能包 |
-| [`product/README.md`](product/README.md) | — | 目录索引 | 指向上面四个包 |
-
-版本取自各包自己的元数据：`connector-meta.json`、`cli.json`、`.codebuddy-plugin/plugin.json`、`_meta.json`、`.qoder-plugin/plugin.json`。
-
-各包能做的事以该包文档为准，范围都落在秒哒平台已经提供的这些动作上：列出和查看应用、对话创建与修改、确认生成、查看轨迹、发布、以及按该 CLI 自己的方式下载源码或产物。连接器额外提供版本、回收站、秒点、本地预览和本地编译。Qoder 的 `publish` 可以在用户明确要求后打开微信小程序渠道。
-
-## 先分清三套 CLI
-
-三套入口都在操作秒哒，命令名大量重合，登录方式和个别子命令并不相同。调用前先确认当前目录属于哪一个包。
-
-| | `miaoda` | WorkBuddy `miaoda_api.py` | Qoder `miaoda_api.py` |
-| --- | --- | --- | --- |
-| 安装物 | npm 包 [`miaoda-cli`](https://www.npmjs.com/package/miaoda-cli) | 技能目录里的脚本 | 插件源码里的脚本 |
-| 运行时 | Node.js ≥ 18 | Python 3 标准库，无第三方依赖 | Python 3.9+ 标准库，无第三方依赖 |
-| 登录 | 设备授权：`miaoda login`，浏览器完成后 `miaoda status` | API key：`login` / `login --stdin` | API key：环境变量或 `--api-key`，没有 `login` 子命令 |
-| 凭证放在哪 | `~/.miaoda/token`（已发布的 `miaoda-cli`） | `~/.workbuddy/miaoda-app-builder/credentials.json`（Windows 为 `%USERPROFILE%\.workbuddy\miaoda-app-builder\credentials.json`） | 启动 Qoder 的环境里的 `MIAODA_API_KEY` |
-| 源码怎么到本地 | `projects pull`（会扣秒点，并解压） | `download-source` | `download-source`，文件只进 `./miaoda-downloads/` |
-| 取消进行中的任务 | 没有取消命令 | `cancel-chat` | 没有 `cancel-chat` |
-
-安装 `miaoda` 时使用包名 `miaoda-cli`。不要安装 `@lark-apaas/miaoda-cli`，那是另一个产品的命令行，可执行文件名碰巧也叫 `miaoda`。
+| 在 WorkBuddy 管理应用、查看版本、下载源码或本地预览 | [WorkBuddy 连接器](product/connector/miaoda-connector-workbuddy/README.md) | 1.1.3 | `miaoda`，浏览器授权 |
+| 通过「秒哒应用开发专家」对话搭建应用 | [WorkBuddy 专家](product/expert/miaoda-expert-workbuddy/README.md) | 1.0.3 | 依赖已安装的 `miaoda` 连接器 |
+| 在 WorkBuddy 使用 API key，或需要取消任务、下载任务文件 | [WorkBuddy 技能](product/skill/miaoda-app-builder-workbuddy/README.md) | 1.3.21 | 随包 Python 脚本，可本地保存 API key |
+| 在 Qoder 中搭建应用 | [Qoder 插件](product/skill/miaoda-app-builder-qoder/README.md) | 1.1.7 | 随包 Python 脚本，从环境读取 API key |
 
 ## 安装与登录
 
-### WorkBuddy 连接器：`miaoda`
+### WorkBuddy 连接器与专家
 
-连接器的安装、登录和最低版本写在 [`cli.json`](product/connector/miaoda-connector-workbuddy/cli.json)。
+在 WorkBuddy 中使用连接器时，WorkBuddy 按 [cli.json](product/connector/miaoda-connector-workbuddy/cli.json) 安装并调用 [miaoda-cli](https://www.npmjs.com/package/miaoda-cli)。要求 WorkBuddy ≥ 5.0.0、Node.js ≥ 18、`miaoda-cli` ≥ 1.0.4。**打开授权页后，请在浏览器中完成授权。** WorkBuddy 等到 `miaoda status` 输出 `Logged in` 才显示已连接。
+
+手动使用命令行时，先安装并检查登录状态。
 
 ```bash
 npm i -g miaoda-cli
 # 连接器登记的国内源
 npm i -g miaoda-cli --registry=https://registry.npmmirror.com
 
-miaoda --version    # 需要 >= 1.0.4
+miaoda --version
 miaoda status
-miaoda login        # 未登录时。打印授权地址后立即返回
-miaoda status       # 浏览器授权完成后再执行一次，成功时输出 Logged in
 ```
 
-`miaoda login --no-browser` 只打印授权地址。`miaoda logout` 删除本地登录凭证。查询或生成失败时重新登录，不要靠 `logout` 来“修复”。
+安装 `miaoda` 时使用包名 `miaoda-cli`。不要安装 `@lark-apaas/miaoda-cli`，那是另一个产品的命令行，可执行文件名碰巧也叫 `miaoda`。
 
-已发布的 `miaoda` 二进制还接受 `miaoda login --api-key` 和环境变量 `MIAODA_TOKEN`。本仓库的连接器和专家不向用户索要 API key，登录入口以 `cli.json` 的 `miaoda login` 为准。专家路由见 [`agents/miaoda-app-builder.md`](product/expert/miaoda-expert-workbuddy/agents/miaoda-app-builder.md)，命令细节见连接器技能：
+已登录可直接进入[快速开始](#快速开始)。未登录且没有待完成的授权时，执行 `miaoda login`。如需自行打开链接，改用 `miaoda login --no-browser`。在浏览器授权后再次执行 `miaoda status` 完成登录。详见[认证流程](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-auth.md)。
 
-- [认证](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-auth.md)
-- [应用、版本、回收站、秒点](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-apps.md)
-- [创建与修改](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-generate.md)
-- [发布](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-publish.md)
-- [源码与本地预览](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-source.md)
+### WorkBuddy 技能
 
-### WorkBuddy Skill：标准库脚本
-
-脚本路径相对技能目录解析，不依赖当前工作目录。API key 在秒哒「秒哒 Skill」页的「连接 WorkBuddy」区域复制。助手用 `login --stdin` 保存一次，不在回复里复述 key。
+需要 Python 3，只使用标准库。在秒哒个人菜单打开「秒哒 Skill」，从「连接 WorkBuddy」区域复制 API key。在仓库根目录执行以下命令，按提示在终端隐藏输入密钥。
 
 ```bash
-SKILL_DIR="product/skill/miaoda-app-builder-workbuddy"
-MIAODA_API="$SKILL_DIR/scripts/miaoda_api.py"
-python3 "$MIAODA_API" --help
-python3 "$MIAODA_API" login --stdin <<'MIAODA_KEY'
-<user-provided-api-key>
-MIAODA_KEY
+MIAODA_API="$PWD/product/skill/miaoda-app-builder-workbuddy/scripts/miaoda_api.py"
+python3 "$MIAODA_API" login
+python3 "$MIAODA_API" list-apps --brief
 ```
 
-凭证优先级：`--api-key` > `MIAODA_API_KEY` > `login` 保存的文件。脚本不读 `.env`。说明见该目录的 [README](product/skill/miaoda-app-builder-workbuddy/README.md) 和 [SKILL.md](product/skill/miaoda-app-builder-workbuddy/SKILL.md)。
+脚本按 `--api-key`、`MIAODA_API_KEY`、本地凭据的顺序查找密钥。`login` 将凭据保存在 `~/.workbuddy/miaoda-app-builder/credentials.json`，`logout` 删除该文件。对话内配置和 `login --stdin` 见[技能说明](product/skill/miaoda-app-builder-workbuddy/README.md#api-key-配置)。
 
-### Qoder：标准库脚本
+### Qoder 插件
 
-在插件技能根目录执行 `python3 scripts/miaoda_api.py`。脚本需要 Python 3.9 或更高版本，只使用标准库，不安装第三方依赖。Key 配置在启动 Qoder 的环境里，变量名是 `MIAODA_API_KEY`。获取步骤、网络边界和打包方式见 [Qoder README](product/skill/miaoda-app-builder-qoder/README.md) 与 [SKILL.md](product/skill/miaoda-app-builder-qoder/SKILL.md)。
+需要 Python 3.9 或更高版本，只使用标准库。在启动 Qoder 的环境中设置 `MIAODA_API_KEY`。脚本也接受全局参数 `--api-key`，没有 `login` 子命令。配置后可在仓库根目录验证。
 
 ```bash
-cd product/skill/miaoda-app-builder-qoder
-python3 scripts/miaoda_api.py list-apps --brief
+python3 product/skill/miaoda-app-builder-qoder/scripts/miaoda_api.py list-apps --brief
 ```
 
-## 命令对照
+## 快速开始
 
-下表只标明“有没有这条命令”。参数、输出和状态机以对应包的文档和 `--help` 为准。
+以下示例使用连接器的 `miaoda` 命令。每一步都等命令退出并检查完整输出，再决定下一步。
 
-| 命令 | `miaoda` | WorkBuddy 脚本 | Qoder 脚本 |
+### 1. 创建待办应用
+
+```bash
+miaoda chat --text '创建一个待办事项应用，支持新增、标记完成和按截止日期排序'
+```
+
+把返回的 `appId` 和 `conversationId` 分别赋给 Shell 变量 `APP_ID` 和 `CONTEXT_ID`。如果秒哒需要更多信息，带上这两个标识继续回答。每轮都使用最新返回的会话 ID。
+
+```bash
+miaoda chat --app-id $APP_ID --context-id $CONTEXT_ID --text '只供个人使用，不需要多人协作'
+```
+
+### 2. 确认生成与预览
+
+仅当本轮轨迹出现 `generateApp` 动作且尚未生成时，执行一次生成确认。报告、PPT 等任务返回 `needGenerateApp: false` 时，直接检查产物，跳过生成和发布。
+
+```bash
+miaoda generate-app --app-id $APP_ID --context-id $CONTEXT_ID --watch
+miaoda app-detail --app-id $APP_ID
+```
+
+核对本轮生成结果后，用 `data.previewUrl` 登录预览。后续修改继续用带两个标识的 `chat`。如果轮询中断，用 `miaoda trajectory --app-id $APP_ID` 续查，避免重复提交。
+
+### 3. 按需发布
+
+只有明确要求上线时才发布。先检查上一步的 `data.appFocus`，仅 `DESIGNING`、`RELEASED` 或 `RELEASE_FAILED` 可以发布。
+
+```bash
+miaoda publish --app-id $APP_ID --wait
+```
+
+本次发布返回 `SUCCESS` 后，再查 `app-detail`，仅分享非空的 `data.publishUrl`。若等待中断，将已返回的 `releaseId` 保存为 `RELEASE_ID`，执行 `miaoda publish-status --release-id $RELEASE_ID` 查询原任务。
+
+## 命令参考
+
+以下列出子命令。连接器使用 `miaoda`，技能使用各自的 `python3 scripts/miaoda_api.py`。参数和输出格式有差异，可在子命令后加 `--help` 查看。
+
+| 操作 | 连接器与专家 | WorkBuddy 技能 | Qoder 插件 |
 | --- | --- | --- | --- |
-| `login` / `status` / `logout` | 设备授权 | API key 的 `login` / `logout` | 无 |
-| `list-apps` | 有 | 有 | 有 |
-| `projects list` / `delete` / `restore` / `versions` / `rollback` / `pull` | 有 | 无 | 无 |
-| `points` | 有 | 无 | 无 |
-| `preview` / `build` | 有，先 `projects pull` | 无 | 无 |
-| `app-detail` | 有 | 有 | 有 |
-| `get-context-id` | 有 | 有 | 有 |
-| `conversation-history` | 有 | 有 | 有 |
-| `chat` | 有 | 有，另支持 `--node-json` | 有，另支持 `--node-json`、`--input-field-type`、`--max-wait` |
-| `generate-app` | 有，`--watch` 等待生成结束 | 有，`--watch` | 有，`--watch`、`--max-wait` |
-| `cancel-chat` | 无 | 有 | 无 |
-| `trajectory` | 有 | 有，另支持 `--sse` | 有，另支持 `--sse`、`--max-wait` |
-| `fetch-trajectory` | 有 | 有 | 有 |
-| `publish` / `publish-status` | 有，`--env` 默认 `PRODUCE` | 有 | 有；微信小程序渠道要加 `--enable-weapp-mini-program` |
-| `download-source` | 无，用 `projects pull` | 有 | 有，落在 `./miaoda-downloads/` |
-| `list-task-files` / `download-task-file` | 无 | 有 | 有 |
+| 认证 | `login`、`status`、`logout` | `login`、`logout` | 环境变量或全局参数 |
+| 应用列表与详情 | `list-apps`、`app-detail` | 同左 | 同左 |
+| 恢复会话与查看历史 | `get-context-id`、`conversation-history` | 同左 | 同左 |
+| 创建、修改与确认生成 | `chat`、`generate-app --watch` | 同左 | 同左 |
+| 持续或单次查询进度 | `trajectory`、`fetch-trajectory` | 同左 | 同左 |
+| 取消任务 | — | `cancel-chat` | — |
+| 发布与查询状态 | `publish`、`publish-status` | 同左 | 同左 |
+| 版本和回收站 | `projects versions`、`projects rollback`、`projects delete`、`projects restore` | — | — |
+| 下载源码 | `projects pull`，扣减秒点并解压 | `download-source` | `download-source` |
+| 查看和下载任务文件 | — | `list-task-files`、`download-task-file` | 同左 |
+| 查询秒点、本地预览和编译 | `points`、`preview`、`build` | — | — |
 
-共用的约束：
-
-- 修改已有应用时，`--app-id` 和 `--context-id` 成对出现。只传 `--app-id` 会被平台当成新建。
-- `generate-app` 只在轨迹里出现 `generateApp` 动作后调用，一次创建只调用一次。之后的修改继续 `chat`。
-- 发布会改变线上状态。生成完成本身不是发布。
-- 对外地址只用命令返回的 `publishUrl` / `previewUrl`，不要按 `appId` 拼接。
-- `chat`、`generate-app --watch`、`trajectory`、`publish --wait` 要读到进程退出。不要用 `head`、`tail` 把输出提前截断。
-
-## 一条最短路径
-
-新应用在三套入口上都是同一条业务顺序。下面用连接器命令演示；换成 Python 脚本时，把 `miaoda` 换成该包的 `python3 …/miaoda_api.py`，并改用那个包的登录方式。
-
-```bash
-miaoda status
-miaoda list-apps --brief
-miaoda chat --text '创建一个待办事项管理应用'
-# 从输出保存 appId、conversationId
-# 轨迹里出现 generateApp 之后：
-miaoda generate-app --app-id <appId> --context-id <conversationId> --watch
-# 用户明确要求上线之后：
-miaoda publish --app-id <appId> --wait
-```
-
-报告、PPT、分析文档在 `chat` 返回 `needGenerateApp: false` 时结束，不调用 `generate-app`，也不调用 `publish`。
-
-## 目录约定
-
-`.gitignore` 忽略 `.DS_Store`、`__pycache__`、`*.pyc`、虚拟环境和 `*.zip`。发布用的 zip 因此不会被普通 `git add` 收进去；确需提交时使用 `git add -f path/to/release.zip`。
+- **连接器**详见[应用与版本](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-apps.md)、[创建与修改](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-generate.md)、[发布](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-publish.md)和[源码与本地开发](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-source.md)。下载源码前请确认秒点消耗。
+- **WorkBuddy 技能**的输出解析、下载路径和交付规则见 [CLI 输出和状态契约](product/skill/miaoda-app-builder-workbuddy/references/contracts.md)。
+- **Qoder 插件**只将文件下载到 `./miaoda-downloads/`。明确要求开启微信小程序渠道时才给 `publish` 加 `--enable-weapp-mini-program`。详见[命令说明](product/skill/miaoda-app-builder-qoder/references/commands.md)。
 
 ## 打包
 
-四个能力目录各自有 `build.sh`。在该目录执行 `sh build.sh`；也可以把尚不存在的 zip 路径作为第一个参数。默认产物被 `.gitignore` 忽略。
+进入[对应包目录](product/README.md)执行 `sh build.sh`。也可将尚不存在的 zip 文件路径作为第一个参数，例如 `sh build.sh /tmp/miaoda-connector.zip`。目标已存在时脚本退出，不覆盖。
 
-| 目录 | 默认 zip | 包里有什么 |
+| 包 | 默认输出路径（相对仓库根目录） | 压缩包结构 |
 | --- | --- | --- |
-| [`product/connector/miaoda-connector-workbuddy`](product/connector/miaoda-connector-workbuddy/README.md) | `product/connector/miaoda-connector.zip` | `cli.json`、`connector-meta.json`、`icon.svg`、`skills/` |
-| [`product/expert/miaoda-expert-workbuddy`](product/expert/miaoda-expert-workbuddy/README.md) | `product/expert/miaoda-expert.zip` | `.codebuddy-plugin/`、`agents/`、`avatars/`，根目录就是插件根 |
-| [`product/skill/miaoda-app-builder-workbuddy`](product/skill/miaoda-app-builder-workbuddy/README.md) | `product/skill/miaoda-app-builder.zip` | 顶层目录名 `miaoda-app-builder`。不含 `tests/`、该目录的 README、`build.sh`、`__pycache__/`、`*.pyc`、`.DS_Store` |
-| [`product/skill/miaoda-app-builder-qoder`](product/skill/miaoda-app-builder-qoder/README.md) | `product/skill/miaoda-qoder.zip` | 只含 `scripts/package_plugin.py` 白名单：插件元数据、`SKILL.md`、`references/`、`scripts/miaoda_api.py` |
-
-根目录 `ci.yml` 调用的是仓库根上的 `build.sh` 和 `publish.sh`。那两个文件不在本仓库，也不是上面这四个脚本。
+| WorkBuddy 连接器 | `product/connector/miaoda-connector.zip` | 根目录含 `cli.json`、`connector-meta.json`、`icon.svg`、`skills/` |
+| WorkBuddy 专家 | `product/expert/miaoda-expert.zip` | 根目录含 `.codebuddy-plugin/`、`agents/`、`avatars/` |
+| WorkBuddy 技能 | `product/skill/miaoda-app-builder.zip` | 顶层为 `miaoda-app-builder/`，排除测试、README、构建脚本、Python 缓存和 `.DS_Store` |
+| Qoder 插件 | `product/skill/miaoda-qoder.zip` | 按[白名单](product/skill/miaoda-app-builder-qoder/scripts/package_plugin.py)包含插件元数据和 `skills/miaoda-app-builder/` |
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)。
+[Apache License 2.0](LICENSE)

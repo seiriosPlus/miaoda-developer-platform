@@ -1,6 +1,8 @@
 # 秒哒应用搭建连接器
 
-WorkBuddy 连接器。命令、登录和参数见 [skills/SKILL.md](skills/SKILL.md)。
+连接器版本 `1.1.3`，要求 WorkBuddy ≥ 5.0.0、Node.js ≥ 18 和 `miaoda-cli` ≥ 1.0.4。见 [cli.json](cli.json)。
+
+WorkBuddy 会等待用户完成浏览器授权，直到 `miaoda status` 输出 `Logged in` 才显示已连接。命令、登录和参数见 [skills/SKILL.md](skills/SKILL.md)。
 
 ## 打包
 

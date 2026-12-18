@@ -28,7 +28,7 @@ MIAODA_KEY
 
 凭据保存在 `~/.workbuddy/miaoda-app-builder/credentials.json`，目录权限 0700、文件权限 0600；WorkBuddy 不注入 Token，由 CLI 自行保存并跨重启读取。清除本地凭据使用 `logout`。
 
-凭证与持久化规则的依据见 WorkBuddy 连接器文档：https://open.workbuddy.cn/docs/connector 。
+凭证读写逻辑见 [miaoda_api.py](scripts/miaoda_api.py)。本技能独立保存 API key，WorkBuddy 连接器使用浏览器授权。
 
 凭证优先级为 `--api-key` > `MIAODA_API_KEY` > `login` 保存的本地凭据；临时调用仍可使用环境变量或 `--api-key`。对话内配置会把 key 留在会话记录中，建议使用专用 key，并避免分享或导出会话；需要更高安全性时改用终端或临时文件方式。
 
@@ -49,8 +49,8 @@ CLI 不读取 `.env` 文件。不要把真实 API key 写入 skill 文件、示�
 | --- | --- | --- |
 | 首次配置或更换 API key | 对话内 `login --stdin`（终端 `login` 为安全替代） / `logout` | 助手不复述密钥；本地保存一次，后续对话复用 |
 | 创建新应用 | `chat` → `generate-app --watch` | 平台返回本次生成的实际成功证据 |
-| 修改已生成应用 | `chat --app-id ... --context-id ...` | 平台返回当前轮次修改的实际成功证据 |
-| 生成报告、PPT 或数据分析 | `chat` | 返回 `needGenerateApp: false`，不调用生成和发布 |
+| 修改已生成应用 | `chat --app-id $APP_ID --context-id $CONTEXT_ID` | 平台返回当前轮次修改的实际成功证据 |
+| 生成报告、PPT 或数据分析 | `chat` | 确认已返回本次最终内容，`needGenerateApp: false` 时不调用生成和发布 |
 | 创建原生移动应用 | 首轮 `chat` 明确写出 iOS、Android 或双端原生 App | 平台返回本次生成的实际成功证据 |
 | 发布应用 | `publish` → `publish-status` 或 `publish --wait` | 本次 `SUCCESS` 才是成功；明确 `FAILED` 为失败 |
 | 停止运行中的任务 | `cancel-chat` | 平台返回取消结果，随后复查应用状态 |
@@ -93,7 +93,7 @@ WorkBuddy 渠道目录和业务 skill 身份分开维护。
 name：miaoda-app-builder
 ownerId：miaoda-app-builder
 slug：miaoda-app-builder
-version：1.3.20
+version：1.3.21
 ```
 
 在本目录执行：

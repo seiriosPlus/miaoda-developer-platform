@@ -431,6 +431,33 @@ class MarkerTests(OfflineCase):
 
 
 class ChatAndGenerationTests(OfflineCase):
+    def test_invalid_ids_fail_before_any_request(self):
+        commands = (
+            ["chat", "--text", "edit"],
+            ["chat", "--text", "edit", "--no-stream"],
+            ["generate-app", "--watch"],
+        )
+        invalid_pairs = (
+            ["--app-id", APP_ID],
+            ["--context-id", CONTEXT_ID],
+            ["--app-id", APP_ID, "--context-id", "null"],
+            ["--app-id", "", "--context-id", CONTEXT_ID],
+        )
+        for command in commands:
+            for ids in invalid_pairs:
+                with self.subTest(args=command + ids), patch.object(miaoda, "_get") as get, \
+                     patch.object(miaoda, "_post") as post:
+                    with self.assertRaises(SystemExit) as error:
+                        self.run_main(command + ids)
+                    self.assertNotEqual(error.exception.code, 0)
+                    get.assert_not_called()
+                    post.assert_not_called()
+
+    def test_interrupted_poll_does_not_report_success(self):
+        with patch.object(miaoda, "poll_trajectory", side_effect=KeyboardInterrupt), self.assertRaises(SystemExit) as error:
+            self.run_main(["trajectory", "--app-id", APP_ID])
+        self.assertEqual(error.exception.code, 130)
+
     def test_chat_no_stream_html_does_not_download_or_publish(self):
         guards = self.forbid_delivery_actions()
         post, get = self.install_chat_http()
