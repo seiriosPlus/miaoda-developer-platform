@@ -2,14 +2,15 @@
 
 import contextlib
 import importlib.util
+from email.message import Message
 import io
 import json
 import os
+import shlex
+from tempfile import TemporaryDirectory
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
-
-import requests
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "miaoda_api.py"
 spec = importlib.util.spec_from_file_location("miaoda_qwenwork", SCRIPT)
@@ -191,14 +192,94 @@ class QwenWorkFlowTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             m._validate_download_url('https://example.invalid/')
 
+    def test_command_table(self):
+        skill = (SCRIPT.parents[1] / 'SKILL.md').read_text(encoding='utf-8')
+        self.assertIn(f'version: "{m.VERSION}"', skill)
+        parser = m.build_parser()
+        commands = set()
+        for line in skill.splitlines():
+            if '| `python3 "$MIAODA_API" ' in line:
+                args = shlex.split(line.split('`')[1].replace('$EVENT_ID', '42'))
+                commands.add(parser.parse_args(args[2:]).command)
+        self.assertEqual(commands, set(parser._subparsers._group_actions[0].choices))
+
     def test_fixed(self):
-        self.assertEqual(m.auth_headers('k')['User-Agent'], 'miaoda-app-builder/qwenwork-1.1.5')
+        self.assertEqual(m.auth_headers('k')['User-Agent'], 'miaoda-app-builder/qwenwork-1.1.6')
         with self.assertRaises(RuntimeError):
             m._API.request('GET', 'https://example.invalid/')
-        with patch.object(requests.Session, 'request', return_value=Mock(status_code=302)) as http:
+        headers = Message()
+        headers['Location'] = 'https://example.invalid/'
+        redirect = m.UrllibHTTPError(m.API_BASE_URL, 302, 'Found', headers, io.BytesIO())
+        with patch.object(m._API_OPENER, 'open', side_effect=redirect) as http:
+            with self.assertRaisesRegex(RuntimeError, 'Blocked redirect'):
+                m._API.request('GET', m.API_BASE_URL, headers=m.auth_headers('dummy'))
+            http.assert_called_once()
+            self.assertEqual(http.call_args.args[0].get_header('Authorization'), 'Bearer dummy')
+            self.assertTrue(redirect.closed)
+        for opener in (m._API_OPENER, m._DOWNLOAD_OPENER):
+            self.assertTrue(any(isinstance(h, m._NoRedirect) for h in opener.handlers))
+
+    def test_http_json(self):
+        raw = self.raw_response(b'{"status":0}')
+        with patch.object(m._API_OPENER, 'open', return_value=raw) as http:
+            response = m._API.request('POST', m.API_BASE_URL, params={'q': 'a b'},
+                                      json_body={'text': '需求'}, timeout=30)
+            request = http.call_args.args[0]
+            self.assertEqual(request.full_url, m.API_BASE_URL + '?q=a+b')
+            self.assertEqual(json.loads(request.data), {'text': '需求'})
+            self.assertEqual(response.json(), {'status': 0})
+            self.assertTrue(raw.closed)
+
+    @staticmethod
+    def raw_response(data=b'', location=None):
+        raw = io.BytesIO(data)
+        raw.headers = Message()
+        if location:
+            raw.headers['Location'] = location
+        raw.getcode = lambda: 302 if location else 200
+        return raw
+
+    def test_download_redirects(self):
+        url = 'https://files.bcebos.com/a'
+        with patch.dict(os.environ, {'https_proxy': 'http://example.invalid'}):
+            opener = m._build_opener(trust_env=False)
+            self.assertFalse(any(isinstance(h, m.ProxyHandler) and h.proxies for h in opener.handlers))
+        for target, count in [('http://files.bcebos.com/a', 1), ('https://example.invalid/', 1), (url, 4)]:
+            with patch.object(m._DOWNLOAD_OPENER, 'open',
+                              side_effect=lambda *a, **kw: self.raw_response(location=target)) as http:
+                with self.assertRaises(RuntimeError):
+                    m._download_url_to_file(url)
+                self.assertEqual(http.call_count, count)
+
+    def test_truncated_download(self):
+        raw = self.raw_response(b'abc')
+        raw.headers['Content-Length'] = '4'
+        with TemporaryDirectory() as tmp, patch.object(os, 'getcwd', return_value=tmp), \
+                patch.object(m._DOWNLOAD_OPENER, 'open', return_value=raw):
+            with self.assertRaisesRegex(RuntimeError, 'Incomplete download'):
+                m._download_url_to_file('https://files.bcebos.com/a')
+            self.assertEqual(list((Path(tmp) / 'miaoda-downloads').iterdir()), [])
+
+    def test_download_limits_and_destination(self):
+        url = 'https://files.bcebos.com/a'
+        with TemporaryDirectory() as tmp, patch.object(os, 'getcwd', return_value=tmp), \
+                patch.object(m._DOWNLOAD_OPENER, 'open') as http:
+            http.side_effect = [self.raw_response(b'abc'), self.raw_response(b'abc'),
+                                self.raw_response(location='/b'), self.raw_response(b'abc'),
+                                self.raw_response(b'other')]
+            with patch.object(m, 'DOWNLOAD_MAX_BYTES', 2), self.assertRaises(RuntimeError):
+                m._download_url_to_file(url)
+            with patch.object(m.time, 'monotonic', side_effect=[0, 1, 601]), self.assertRaises(TimeoutError):
+                m._download_url_to_file(url)
+            directory = Path(tmp) / 'miaoda-downloads'
+            self.assertEqual(list(directory.iterdir()), [])
+            path = Path(m._download_url_to_file(url))
+            self.assertEqual(path, directory / 'b')
             with self.assertRaises(RuntimeError):
-                m._API.request('GET', m.API_BASE_URL)
-            self.assertFalse(http.call_args.kwargs['allow_redirects'])
+                m._download_url_to_file(url, output='b')
+            self.assertEqual(path.read_bytes(), b'abc')
+            for call in http.call_args_list:
+                self.assertFalse(call.args[0].has_header('Authorization'))
 
     def test_status(self):
         with self.assertRaises(RuntimeError):

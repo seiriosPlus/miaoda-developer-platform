@@ -38,7 +38,7 @@
 | 通过「秒哒应用开发专家」对话搭建应用 | [WorkBuddy 专家](product/expert/miaoda-expert-workbuddy/README.md) | 1.0.3 | 依赖已安装的 `miaoda` 连接器 |
 | 在 WorkBuddy 使用 API key，或需要取消任务、下载任务文件 | [WorkBuddy 技能](product/skill/miaoda-app-builder-workbuddy/README.md) | 1.3.21 | 随包 Python 脚本，可本地保存 API key |
 | 在 Qoder 中搭建应用 | [Qoder 插件](product/skill/miaoda-app-builder-qoder/README.md) | 1.1.7 | 随包 Python 脚本，从环境读取 API key |
-| 在千问办公中创建、修改和发布应用 | [千问办公技能](product/skill/miaoda-app-builder-qwenwork/README.md) | 1.1.5 | 随包 Python 脚本，从环境读取 API key |
+| 在千问办公中创建、修改和发布应用 | [千问办公技能](product/skill/miaoda-app-builder-qwenwork/README.md) | 1.1.6 | 随包 Python 脚本，从环境读取 API key |
 | 在 DeepSeek Harness 中通过对话搭建应用 | [DSH 插件](product/skill/miaoda-app-builder-dsh/README.zh-CN.md) | 1.2.0 | 原生插件注册 `/miaoda-app-builder`，随包 Python 脚本 |
 
 ## 安装与登录
@@ -84,7 +84,7 @@ python3 product/skill/miaoda-app-builder-qoder/scripts/miaoda_api.py list-apps -
 
 ### 千问办公技能
 
-使用 Python 3.10 或更高版本，按[安装与验证说明](product/skill/miaoda-app-builder-qwenwork/README.md)安装依赖。将秒哒 API key 配置到运行环境的 `MIAODA_API_KEY`，无需安装连接器。
+使用 Python 3.9 或更高版本，仅需标准库，无需安装连接器。请自行在千问办公运行环境中配置 `MIAODA_API_KEY`，详见[安装与验证说明](product/skill/miaoda-app-builder-qwenwork/README.md)。
 
 ### DeepSeek Harness 插件
 
@@ -147,7 +147,7 @@ miaoda publish --app-id $APP_ID --wait
 
 - **连接器**详见[应用与版本](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-apps.md)、[创建与修改](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-generate.md)、[发布](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-publish.md)和[源码与本地开发](product/connector/miaoda-connector-workbuddy/skills/references/miaoda-source.md)。下载源码前请确认秒点消耗。
 - **WorkBuddy 技能与 DSH 插件**共用 Python 脚本，登录路径按各渠道说明配置。通用输出解析和交付规则见 [CLI 输出和状态契约](product/skill/miaoda-app-builder-workbuddy/references/contracts.md)。
-- **千问办公技能**的命令与表中 Qoder 插件基本相同，另支持 `cancel-chat`。调用条件和示例见[技能说明](product/skill/miaoda-app-builder-qwenwork/SKILL.md)。
+- **千问办公技能**与 WorkBuddy 技能的子命令基本相同，但不含 `login` / `logout`。调用条件和示例见[技能说明](product/skill/miaoda-app-builder-qwenwork/SKILL.md)。
 - **Qoder 插件**只将文件下载到 `./miaoda-downloads/`。明确要求开启微信小程序渠道时才给 `publish` 加 `--enable-weapp-mini-program`。详见[命令说明](product/skill/miaoda-app-builder-qoder/references/commands.md)。
 
 ## 打包
@@ -160,7 +160,7 @@ miaoda publish --app-id $APP_ID --wait
 | WorkBuddy 专家 | `product/expert/miaoda-expert.zip` | 根目录含 `.codebuddy-plugin/`、`agents/`、`avatars/` |
 | WorkBuddy 技能 | `product/skill/miaoda-app-builder.zip` | 顶层为 `miaoda-app-builder/`，排除测试、README、构建脚本、Python 缓存和 `.DS_Store` |
 | Qoder 插件 | `product/skill/miaoda-qoder.zip` | 按[白名单](product/skill/miaoda-app-builder-qoder/scripts/package_plugin.py)包含插件元数据和 `skills/miaoda-app-builder/` |
-| 千问办公技能 | `product/skill/miaoda-qwenwork.zip` | 顶层为 `miaoda-app-builder/`，仅包含[打包清单](product/skill/miaoda-app-builder-qwenwork/scripts/package_plugin.py)中的 5 个文件 |
+| 千问办公技能 | `product/skill/miaoda-qwenwork.zip` | 顶层为 `miaoda-app-builder/`，仅包含[打包清单](product/skill/miaoda-app-builder-qwenwork/scripts/package_plugin.py)中的 7 个文件 |
 | DeepSeek Harness 插件 | `product/skill/dsh-plugin-miaoda.tgz` | npm bundle，含 Cordis 入口、Skill 和共享客户端。用 [export.py](product/skill/miaoda-app-builder-dsh/scripts/export.py) 同步到[分发仓库](https://github.com/seiriosPlus/miaoda_for_deepseek_harness) |
 
 ## 许可证

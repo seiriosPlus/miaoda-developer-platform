@@ -1,12 +1,10 @@
-# LGUI (Live-GUI) Node-Scoped Editing
+# LGUI（Live-GUI）元素级修改
 
-LGUI mode lets a `chat` message carry **the exact UI node the user is pointing
-at**, so the platform edits that node directly instead of inferring the target
-from natural language alone.
+LGUI 让对话消息携带用户选中的确切界面节点，平台可以直接修改该节点，无需仅凭自然语言推断目标。
 
-## Difference from a plain chat
+## 与普通对话的区别
 
-A plain `chat` sends only text:
+普通对话只发送文本。
 
 ```json
 "parts": [
@@ -14,9 +12,7 @@ A plain `chat` sends only text:
 ]
 ```
 
-The Agent must search the codebase itself to work out what to change.
-
-LGUI appends one extra `kind: "data"` part alongside the text:
+智能体需要自行搜索代码库，确定修改位置。LGUI 在文本旁增加一个 `kind: "data"` 数据块。
 
 ```json
 "parts": [
@@ -56,69 +52,53 @@ LGUI appends one extra `kind: "data"` part alongside the text:
 ]
 ```
 
-Everything else in the request — `contextId`, `metadata`, `queryMode`, the
-lifecycle, the trajectory polling — is identical to a plain `chat`. LGUI is
-purely additive.
+其余请求字段（`contextId`、`metadata`、`queryMode`）、任务生命周期和轨迹轮询均与普通对话相同。
 
-## Node fields
+## 节点字段
 
-| Field | Meaning |
-|-------|---------|
-| `id` | Node identifier, conventionally `path:line:column` |
-| `path` | Source file containing the node |
-| `line` / `endLine` | Line range of the node in that file |
-| `isRoot` | Whether this is the root node of the page |
-| `tag` | HTML/JSX tag name (e.g. `H1`, `DIV`, `BUTTON`) |
-| `content.text` | Current visible text |
-| `content.className` | Current class list |
-| `content.allowLink` | Whether the node may carry a link |
-| `customAttr` | Element attributes such as `href` / `target` |
-| `style` | Current computed styles (color, font, spacing, border, background…) |
+| 字段 | 含义 |
+| --- | --- |
+| `id` | 节点标识，通常为 `path:line:column` |
+| `path` | 节点所在的源文件 |
+| `line` / `endLine` | 节点在文件中的起止行号 |
+| `isRoot` | 是否为页面根节点 |
+| `tag` | HTML/JSX 标签名，例如 `H1`、`DIV`、`BUTTON` |
+| `content.text` | 当前可见文本 |
+| `content.className` | 当前样式类列表 |
+| `content.allowLink` | 节点是否允许添加链接 |
+| `customAttr` | 元素属性，例如 `href`、`target` |
+| `style` | 当前计算样式，包括颜色、字体、间距、边框和背景等 |
 
-Only `path` plus a line range is strictly needed to locate a node; the more
-fields you supply, the less the Agent has to re-derive, and the more reliably a
-relative instruction ("改成蓝底黑字", "字号再小一点") resolves.
+定位节点只需路径和行号范围。提供的字段越完整，智能体需要重新推断的信息越少，越能准确理解“改成蓝底黑字”“字号再小一点”等相对修改要求。
 
-## Usage
+## 用法
 
 ```bash
-python3 scripts/miaoda_api.py chat \
+python3 "$MIAODA_API" chat \
   --text "改成蓝底黑字" \
   --app-id $APP_ID \
   --context-id $CONTEXT_ID \
   --node-json "$NODE_JSON"
 ```
 
-`--node-json` accepts either form:
+`--node-json` 接受两种形式。
 
-* the wrapper — `{"type":"node","node":{...}}`
-* the bare node object — `{"id":"...","path":"...","line":"30",...}` (the CLI
-  wraps it automatically)
+- 带外层包装的对象 `{"type":"node","node":{...}}`。
+- 节点对象 `{"id":"...","path":"...","line":"30",...}`，CLI 会自动补上外层包装。
 
-Invalid JSON, or JSON that is not an object, exits with an error before any
-request is sent.
+如果 JSON 无效或解析结果不是对象，脚本会在发送任何请求前报错退出。
 
-## When to use LGUI vs plain chat
+## 选择修改方式
 
-| Situation | Use |
-|-----------|-----|
-| User selected/clicked a specific element and you have its node data | `--node-json` |
-| Change is scoped to one element ("这个标题改成蓝底黑字") | `--node-json` |
-| Global change ("整体配色换成暖色调") | plain `chat` |
-| Change spans multiple pages or components | plain `chat` |
-| Adding a feature or new page | plain `chat` |
-| You do not have real node data | plain `chat` — **never fabricate a node** |
+| 场景 | 方式 |
+| --- | --- |
+| 用户选中或点击了具体元素，且已取得节点数据 | `--node-json` |
+| 只改一个元素，例如“这个标题改成蓝底黑字” | 有真实节点时用 `--node-json` |
+| 全局修改，例如“整体配色换成暖色调” | 普通对话 |
+| 跨多个页面或组件修改 | 普通对话 |
+| 新增功能或页面 | 普通对话 |
+| 没有真实节点数据 | 普通对话，严禁编造节点 |
 
-**Do not invent node data.** A wrong `path` or line range points the Agent at
-the wrong code. Node data must come from an actual selection source (the Miaoda
-editor's element picker, or a caller that captured it). Without it, send a plain
-`chat` and let the platform locate the target.
+**不要编造节点数据。** 错误的路径或行号会让智能体改错代码。节点必须来自秒哒编辑器的元素选择器，或捕获了实际选择结果的调用方。缺少真实数据时用普通对话，让平台自行定位。
 
-**Also note:**
-- LGUI applies to **generated** apps — it edits existing UI code, so there must
-  already be code to point at. It is not for the PRD stage.
-- `--node-json` carries **one** node. For several elements, send one `chat` per
-  node, updating `conversationId` from each response, or describe the change in
-  plain text.
-
----
+LGUI 用于已生成的应用，依赖已有界面代码，需求文档（PRD）阶段不适用。每次 `--node-json` 只能携带一个节点。修改多个元素时，逐个节点发送对话并根据每次返回更新 `conversationId`，也可以用纯文本描述整体修改。
