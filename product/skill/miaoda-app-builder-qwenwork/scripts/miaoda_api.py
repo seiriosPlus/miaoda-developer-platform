@@ -2,7 +2,7 @@
 """
 Miaoda Platform API CLI Client — QwenWork standalone Skill
 Adapted from the QwenWork 1.1.4 release and Miaoda upstream ed392f3 (Apache-2.0).
-Updated task isolation, query modes, cancellation and delivery checks.
+Requires Python 3.9 or newer. Uses only the standard library.
 
 Usage:
     python miaoda_api.py [--api-key <token>] <command> [options]
@@ -27,21 +27,14 @@ import re
 import sys
 import time
 import uuid
-from urllib.parse import quote, unquote, urljoin, urlparse
+from urllib.error import HTTPError as UrllibHTTPError
+from urllib.parse import quote, unquote, urlencode, urljoin, urlparse, urlunparse
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from typing import Optional
-
-try:
-    import requests
-except ImportError:
-    print(
-        "Error: 'requests' package not installed. Run: python3 -m pip install --require-hashes -r requirements.txt",
-        file=sys.stderr,
-    )
-    sys.exit(1)
 
 API_BASE_URL = "https://api.miaoda.cn"
 _API_HOST = "api.miaoda.cn"
-VERSION = "1.1.5"
+VERSION = "1.1.6"
 CLIENT = "qwenwork"
 QUERY_MODES = ("standard", "pro", "ultra")
 _MIAODA_RECHARGE_URL = "https://www.miaoda.cn"
@@ -64,24 +57,160 @@ MIN_FETCH_TIMEOUT = 1
 MAX_FETCH_TIMEOUT = 120
 
 
-class _PinnedApiSession(requests.Session):
-    """HTTP session for authenticated calls.
+class HTTPError(RuntimeError):
+    """HTTP status error. ``response`` is the HttpResponse that failed."""
+
+    def __init__(self, message: str, response=None):
+        super().__init__(message)
+        self.response = response
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    """Return the 3xx response instead of requesting the Location target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise UrllibHTTPError(req.full_url, code, msg, headers, fp)
+
+
+def _build_opener(*, trust_env: bool):
+    """Build an opener that never follows redirects.
+
+    ``trust_env=False`` ignores proxy environment variables. An empty
+    ProxyHandler replaces urllib's default env-based proxy handler.
+    """
+    proxies = ProxyHandler() if trust_env else ProxyHandler({})
+    return build_opener(proxies, _NoRedirect)
+
+
+def _socket_timeout(timeout):
+    """Collapse a ``(connect, read)`` timeout pair to one socket timeout.
+
+    urllib applies a single timeout to connect and later reads. A tuple keeps
+    the read budget so a long SSE body is not cut off at the shorter connect
+    timeout. The download loop still enforces DOWNLOAD_MAX_SECONDS itself.
+    """
+    if isinstance(timeout, tuple):
+        return timeout[-1] if timeout else None
+    return timeout
+
+
+def _append_query(url: str, params: Optional[dict]) -> str:
+    if not params:
+        return url
+    query = urlencode(params, doseq=True)
+    parsed = urlparse(url)
+    combined = f"{parsed.query}&{query}" if parsed.query else query
+    return urlunparse(parsed._replace(query=combined))
+
+
+def _open_with(opener, request: Request, timeout) -> "HttpResponse":
+    try:
+        raw = opener.open(request, timeout=_socket_timeout(timeout))
+    except UrllibHTTPError as exc:
+        raw = exc
+    if raw is None:
+        raise RuntimeError(
+            f"Blocked redirect or empty response from {request.full_url}; redirects are not followed"
+        )
+    return HttpResponse(raw)
+
+
+class HttpResponse:
+    """Small response wrapper around urllib's HTTP response or HTTPError."""
+
+    def __init__(self, raw):
+        self._raw = raw
+        self.status_code = int(raw.getcode() or 200)
+        self.headers = raw.headers
+        self.encoding = raw.headers.get_content_charset() or "utf-8"
+
+    def read(self, size: int = -1) -> bytes:
+        return self._raw.read() if size < 0 else self._raw.read(size)
+
+    def json(self):
+        try:
+            body = self.read()
+            return json.loads(body.decode(self.encoding, errors="replace"))
+        finally:
+            self.close()
+
+    def iter_bytes(self, chunk_size: int = 1024 * 1024):
+        while True:
+            # Deliver SSE events promptly even on a long-lived connection.
+            chunk = self._raw.read1(chunk_size)
+            if not chunk:
+                break
+            yield chunk
+
+    def iter_lines(self, decode_unicode: bool = False):
+        pending = b""
+        for chunk in self.iter_bytes(64 * 1024):
+            pending += chunk
+            while True:
+                positions = [
+                    position
+                    for position in (pending.find(b"\n"), pending.find(b"\r"))
+                    if position >= 0
+                ]
+                if not positions:
+                    break
+                position = min(positions)
+                if pending[position:position + 1] == b"\r" and position + 1 == len(pending):
+                    break
+                separator_size = 2 if pending[position:position + 2] == b"\r\n" else 1
+                line, pending = pending[:position], pending[position + separator_size:]
+                yield line.decode(self.encoding, errors="replace") if decode_unicode else line
+        if pending:
+            yield pending.decode(self.encoding, errors="replace") if decode_unicode else pending
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            message = f"HTTP {self.status_code}"
+            self.close()
+            raise HTTPError(message, response=self)
+
+    def close(self) -> None:
+        raw = self._raw
+        self._raw = None
+        if raw is not None:
+            raw.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+        return False
+
+
+class _PinnedApiSession:
+    """HTTP client for authenticated calls.
 
     Only ``https://api.miaoda.cn`` (port 443) is accepted and redirects are
     never followed, so the API key and user input cannot be sent to any other
     host, whatever URL a caller builds.
     """
 
-    def request(self, method, url, **kwargs):
-        """Send an authenticated request to the official API and reject redirects."""
+    def request(self, method, url, *, params=None, json_body=None, headers=None, timeout=None):
+        """Send a request, enforcing the pinned API host and refusing redirects."""
         parsed = urlparse(url)
         host = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or host != _API_HOST or parsed.port not in (None, 443):
+        if parsed.scheme != "https" or parsed.netloc.lower() not in (_API_HOST, f"{_API_HOST}:443"):
             raise RuntimeError(
                 f"Blocked request: authenticated calls may only go to {API_BASE_URL} (got host {host or '?'})"
             )
-        kwargs["allow_redirects"] = False
-        resp = super().request(method, url, **kwargs)
+        request_headers = dict(headers or {})
+        data = None
+        if json_body is not None:
+            data = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+            request_headers.setdefault("Content-Type", "application/json")
+        request = Request(
+            _append_query(url, params),
+            data=data,
+            headers=request_headers,
+            method=method.upper(),
+        )
+        resp = _open_with(_API_OPENER, request, timeout)
         if 300 <= resp.status_code < 400:
             resp.close()
             raise RuntimeError(
@@ -89,7 +218,22 @@ class _PinnedApiSession(requests.Session):
             )
         return resp
 
+    def get(self, url, params=None, headers=None, timeout=None, stream=False):
+        # ``stream`` is accepted so existing call sites stay unchanged. The
+        # response body is always read on demand.
+        del stream
+        return self.request(
+            "GET", url, params=params, headers=headers, timeout=timeout,
+        )
 
+    def post(self, url, json=None, headers=None, timeout=None):
+        return self.request("POST", url, json_body=json, headers=headers, timeout=timeout)
+
+
+# Authenticated calls may use the process proxy environment, matching the
+# previous client. Downloads use a separate opener that does not.
+_API_OPENER = _build_opener(trust_env=True)
+_DOWNLOAD_OPENER = _build_opener(trust_env=False)
 _API = _PinnedApiSession()
 
 
@@ -111,7 +255,7 @@ def auth_headers(api_key: str) -> dict:
     }
 
 
-def raise_for_api_error(resp: "requests.Response"):
+def raise_for_api_error(resp: HttpResponse):
     """Raise RuntimeError if the HTTP response or the API-level status indicates an error.
 
     Checks both the HTTP status code (via raise_for_status) and the JSON body's
@@ -210,17 +354,17 @@ def _validate_download_url(url: str) -> None:
     host = (parsed.hostname or "").lower()
     if parsed.scheme != "https":
         raise RuntimeError(f"Blocked download: only HTTPS is allowed (got {parsed.scheme or '?'}://)")
-    if parsed.username or parsed.password:
+    if parsed.username is not None or parsed.password is not None:
         raise RuntimeError("Blocked download: credentials in URL are not allowed")
     if parsed.port not in (None, 443):
         raise RuntimeError(f"Blocked download: non-standard port {parsed.port}")
-    if not host or not any(host.endswith(sfx) for sfx in DOWNLOAD_HOST_SUFFIXES):
+    if "%" in host or not any(host.endswith(sfx) for sfx in DOWNLOAD_HOST_SUFFIXES):
         raise RuntimeError(
             f"Blocked download: host {host or '?'} is not in the allowlist ({', '.join('*' + s for s in DOWNLOAD_HOST_SUFFIXES)})"
         )
 
 
-def _infer_file_name(url: str, response: "requests.Response", output: Optional[str], default: str) -> str:
+def _infer_file_name(url: str, response: HttpResponse, output: Optional[str], default: str) -> str:
     """Choose the final file name from explicit output, response headers, or URL."""
     if output:
         return _validate_output_name(output)
@@ -243,22 +387,25 @@ def _download_url_to_file(url: str, output: Optional[str] = None, default_name: 
         _validate_output_name(output)
     deadline = time.monotonic() + DOWNLOAD_MAX_SECONDS
     current = url
-    session = requests.Session()
-    session.trust_env = False  # ignore .netrc credentials and proxy env for downloads
+    resp = None
     try:
         for _hop in range(DOWNLOAD_MAX_REDIRECTS + 1):
             _validate_download_url(current)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError(f"Download exceeded {DOWNLOAD_MAX_SECONDS}s")
-            resp = session.get(
-                current, stream=True, allow_redirects=False,
-                timeout=(min(30, remaining), min(60, remaining)),
+            request = Request(
+                current,
                 headers={"User-Agent": f"miaoda-app-builder/{CLIENT}-{VERSION}"},
+                method="GET",
             )
-            if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+            # One socket timeout covers connect and read. The loop below still
+            # stops the whole download at DOWNLOAD_MAX_SECONDS.
+            resp = _open_with(_DOWNLOAD_OPENER, request, min(60, remaining))
+            if 300 <= resp.status_code < 400:
                 location = resp.headers.get("Location")
                 resp.close()
+                resp = None
                 if not location:
                     raise RuntimeError("Redirect without Location header")
                 current = urljoin(current, location)
@@ -267,50 +414,54 @@ def _download_url_to_file(url: str, output: Optional[str] = None, default_name: 
         else:
             raise RuntimeError(f"Too many redirects (>{DOWNLOAD_MAX_REDIRECTS})")
 
-        with resp:
-            resp.raise_for_status()
-            declared = resp.headers.get("Content-Length")
-            if declared and declared.isdigit() and int(declared) > DOWNLOAD_MAX_BYTES:
-                raise RuntimeError(f"Download too large: {declared} bytes > limit {DOWNLOAD_MAX_BYTES}")
-            file_name = _infer_file_name(current, resp, output, default_name)
-            local_path = _resolve_target_path(file_name)
-            directory = os.path.dirname(local_path)
-            tmp_path = os.path.join(directory, f".{file_name}.{uuid.uuid4().hex}.part")
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-            fd = os.open(tmp_path, flags, 0o600)
-            written = 0
+        resp.raise_for_status()
+        declared = resp.headers.get("Content-Length")
+        if declared and declared.isdigit() and int(declared) > DOWNLOAD_MAX_BYTES:
+            raise RuntimeError(f"Download too large: {declared} bytes > limit {DOWNLOAD_MAX_BYTES}")
+        file_name = _infer_file_name(current, resp, output, default_name)
+        local_path = _resolve_target_path(file_name)
+        directory = os.path.dirname(local_path)
+        tmp_path = os.path.join(directory, f".{file_name}.{uuid.uuid4().hex}.part")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(tmp_path, flags, 0o600)
+        written = 0
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    written += len(chunk)
+                    if written > DOWNLOAD_MAX_BYTES:
+                        raise RuntimeError(f"Download exceeded size limit {DOWNLOAD_MAX_BYTES} bytes")
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(f"Download exceeded {DOWNLOAD_MAX_SECONDS}s")
+                    fh.write(chunk)
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"Download exceeded {DOWNLOAD_MAX_SECONDS}s")
+                if declared and declared.isdigit() and written != int(declared):
+                    raise RuntimeError(f"Incomplete download: expected {declared} bytes, got {written}")
+                fh.flush()
+                os.fsync(fh.fileno())
+            # Atomic, no-overwrite publish of the finished file.
             try:
-                with os.fdopen(fd, "wb") as fh:
-                    for chunk in resp.iter_content(chunk_size=1024 * 1024):
-                        if not chunk:
-                            continue
-                        written += len(chunk)
-                        if written > DOWNLOAD_MAX_BYTES:
-                            raise RuntimeError(f"Download exceeded size limit {DOWNLOAD_MAX_BYTES} bytes")
-                        if time.monotonic() > deadline:
-                            raise TimeoutError(f"Download exceeded {DOWNLOAD_MAX_SECONDS}s")
-                        fh.write(chunk)
-                    fh.flush()
-                    os.fsync(fh.fileno())
-                # Atomic, no-overwrite publish of the finished file.
-                try:
-                    os.link(tmp_path, local_path)
-                except FileExistsError:
+                os.link(tmp_path, local_path)
+            except FileExistsError:
+                raise RuntimeError(f"File already exists: ./{DOWNLOAD_DIR_NAME}/{file_name}")
+            except OSError as exc:
+                if exc.errno not in (errno.EPERM, errno.EXDEV, errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", -1)):
+                    raise
+                if os.path.lexists(local_path):
                     raise RuntimeError(f"File already exists: ./{DOWNLOAD_DIR_NAME}/{file_name}")
-                except OSError as exc:
-                    if exc.errno not in (errno.EPERM, errno.EXDEV, errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", -1)):
-                        raise
-                    if os.path.lexists(local_path):
-                        raise RuntimeError(f"File already exists: ./{DOWNLOAD_DIR_NAME}/{file_name}")
-                    os.rename(tmp_path, local_path)
-            finally:
-                if os.path.lexists(tmp_path):
-                    try:
-                        os.remove(tmp_path)
-                    except OSError:
-                        pass
+                os.rename(tmp_path, local_path)
+        finally:
+            if os.path.lexists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
     finally:
-        session.close()
+        if resp is not None:
+            resp.close()
     return local_path
 
 

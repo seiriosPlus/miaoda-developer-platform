@@ -7,7 +7,15 @@ from tempfile import NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ("SKILL.md", "requirements.txt", "scripts/miaoda_api.py", "references/lgui.md", "LICENSE")
+FILES = (
+    "SKILL.md",
+    "scripts/miaoda_api.py",
+    "references/commands.md",
+    "references/lifecycle.md",
+    "references/troubleshooting.md",
+    "references/lgui.md",
+    "LICENSE",
+)
 
 
 def package(output: Path) -> None:
@@ -22,9 +30,8 @@ def package(output: Path) -> None:
         data = path.read_bytes()
         if not data or b"\r" in data:
             raise ValueError(f"expected nonempty LF text: {name}")
-        # Keep Git sources clean while reproducing the submitted Markdown ending.
-        if name == "references/lgui.md" and data.endswith(b"---\n"):
-            data += b"\n"
+        if not data.endswith(b"\n") or data.endswith(b"\n\n"):
+            raise ValueError(f"expected a single trailing newline: {name}")
         payload[name] = data
     with NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
         temp_path = Path(tmp.name)
